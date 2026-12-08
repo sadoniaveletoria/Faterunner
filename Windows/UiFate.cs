@@ -190,7 +190,7 @@ public static partial class Ui
     }
 
     /// <summary>One line of the "FATEs here" list.</summary>
-    public static void FateListRow(FateRow row, float width)
+    public static void FateListRow(FateEngine.FateRow row, float width)
     {
         var f = row.Fate;
         var h = ImGui.GetTextLineHeight();

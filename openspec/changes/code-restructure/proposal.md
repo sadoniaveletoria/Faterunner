@@ -22,6 +22,9 @@ Structural goal: each file owns one concern, dead code is gone, and in-game beha
 - Remove unused code: UI helpers `CheckCircle`, `ColorButton`, `GradientBar`, `ItemRow`, `LabelValue`, `PanelInner`,
   `PluginStatus`, `Ring`, `StepHeader`, `StepTrack` (and types used only by them), and unused IPC wrappers
   (`VNavmeshIpc.Diag`, `WrathComboIpc.DiagSummary`/`Reacquire`/`SetPullSuppression`, unused Lifestream teleports).
+- Revised after review: no public member is removed or renamed. The unused public UI helpers are kept in
+  `Windows/UiCompat.cs`, the IPC wrappers stay as they are, `FateEngine.FateRow` stays nested, and
+  `FateEngine.KindName` forwards to the new `Fates.KindName`.
 - Make the code pass `dotnet format --verify-no-changes` and build without new warnings.
 
 Not changing: slash commands (`/fr`, `/faterunner`), the saved `Configuration` fields and their names, IPC channel

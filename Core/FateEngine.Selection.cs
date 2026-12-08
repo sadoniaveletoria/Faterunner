@@ -34,6 +34,12 @@ public sealed unsafe partial class FateEngine
         return Order(all, me);
     }
 
+    /// <summary>One FATE in the zone for the UI list: why it's next / skipped, and how far away.</summary>
+    public sealed record FateRow(FateInfo Fate, string Why, bool Skipped, bool IsCurrent, bool IsNext, float Distance, bool Synced);
+
+    /// <summary>Short lower-case name of a FATE kind ("kill", "hand-in"…). Same as <see cref="Fates.KindName"/>.</summary>
+    public static string KindName(FateKind k) => Fates.KindName(k);
+
     /// <summary>
     /// Every FATE in the zone for the "FATEs here" list: the current one, then the order FateRunner would do them in,
     /// then the ones it skips with the reason. Read-only (doesn't touch the blacklist).

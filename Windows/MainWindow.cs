@@ -76,7 +76,7 @@ public sealed class MainWindow : Window
     private bool DrawTabs(Configuration c, FateEngine e)
     {
         var changed = false;
-        var overview = e.Running || Plugin.ObjectTable.LocalPlayer != null ? e.Overview() : new List<FateRow>();
+        var overview = e.Running || Plugin.ObjectTable.LocalPlayer != null ? e.Overview() : new List<FateEngine.FateRow>();
         var leveling = c.Goal == RunGoal.Leveling;
         var zoneCount = leveling ? FateZones.ForLevel(Game.JobLevel).Count : c.Zones.Count;
         Ui.TabStrip("##tabs", new[]
@@ -255,7 +255,7 @@ public sealed class MainWindow : Window
 
     // ---------------- Tab: FATEs here ----------------
 
-    private void DrawFatesHere(List<FateRow> rows)
+    private void DrawFatesHere(List<FateEngine.FateRow> rows)
     {
         ImGui.Dummy(new Vector2(0, 2));
         var zone = (uint)Plugin.ClientState.TerritoryType;

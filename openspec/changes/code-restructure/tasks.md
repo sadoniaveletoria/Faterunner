@@ -11,13 +11,18 @@ without adding new warnings compared with the baseline from 1.1.
 ## 2. Dead code removal (design §5)
 
 - [x] 2.1 Remove the unused UI helpers `CheckCircle`, `ColorButton`, `GradientBar`, `ItemRow`, `LabelValue`, `PanelInner`, `PluginStatus`, `Ring`, `StepHeader` and `StepTrack`, and the `StepMark` enum. Keep `PanelPad`. Verify: `grep -rwE 'CheckCircle|ColorButton|GradientBar|ItemRow|LabelValue|PanelInner|PluginStatus|Ring|StepHeader|StepTrack|StepMark' --include=*.cs .` returns nothing, and the build succeeds.
+  - Revised after review: these are public members of the public `Ui` class, so they were kept (moved verbatim into `Windows/UiCompat.cs`) to preserve the public interface.
 - [x] 2.2 Remove `VNavmeshIpc.Diag`, plus `WrathComboIpc.DiagSummary`, `Reacquire` and `SetPullSuppression`, and any private members only they used. Verify: grep for these names in `*.cs` returns nothing, the IPC channel strings for the remaining members are unchanged in `git diff`, and the build succeeds.
+  - Revised after review: public IPC wrapper methods are kept unchanged (Ipc/ restored to `main`) so consumers are not broken.
 - [x] 2.3 Remove `LifestreamIpc.TeleportToHome`, `TeleportToApartment`, `AethernetTeleportById` and `TeleportToFc`, together with their subscriber fields and `GetIpcSubscriber` lines. Keep `Teleport` and the availability probe. Verify: grep for these four names returns nothing, `Lifestream.Teleport` is still subscribed, and the build succeeds.
+  - Revised after review: the four public Lifestream wrappers are kept unchanged.
 
 ## 3. Core types and helpers (design §2)
 
 - [x] 3.1 Move `FateEngine.FateRow` to a top-level `public sealed record FateRow` in `Core/FateRow.cs` with the same positional members in the same order. Update `MainWindow` and `UiFate` to use it. Verify: `grep -rn 'FateEngine.FateRow' --include=*.cs .` returns nothing, and the build succeeds.
+  - Revised after review: `FateRow` stays nested as the public `FateEngine.FateRow` (declared in `FateEngine.Selection.cs`) so the public type name is unchanged; no `Core/FateRow.cs`.
 - [x] 3.2 Move `KindName` from `FateEngine` to `Fates.KindName(FateKind)` in `Core/Fates.cs` with the strings unchanged, and update its callers. Verify: `grep -rn 'FateEngine.KindName' --include=*.cs .` returns nothing, the switch arms match the originals in `git diff`, and the build succeeds.
+  - Revised after review: `Fates.KindName` holds the switch; the public `FateEngine.KindName` is kept and forwards to it.
 - [x] 3.3 Create `Core/GameObjects.cs` containing `internal static unsafe class GameObjects` with `Find`, `FindById`, `FateIdOf`, `IsEnemy`, `IsMelee` and `FateFriendly` moved verbatim, and update the engine's call sites. Verify: these methods are no longer declared in any `FateEngine*.cs` file (grep for `static .* (Find|FindById|FateIdOf|IsEnemy|IsMelee|FateFriendly)\(`), and the build succeeds.
 
 ## 4. FateEngine split (design §1, §3)

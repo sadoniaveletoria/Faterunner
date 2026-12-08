@@ -10,7 +10,10 @@ public sealed class VNavmeshIpc : IpcBase
 
     private readonly ICallGateSubscriber<bool> isReady;
     private readonly ICallGateSubscriber<float> buildProgress;
+    private readonly ICallGateSubscriber<int> numWaypoints;
+    private readonly ICallGateSubscriber<float> getTolerance;
     private readonly ICallGateSubscriber<float, object> setTolerance;
+    private readonly ICallGateSubscriber<bool> getMovementAllowed;
     private readonly ICallGateSubscriber<bool, object> setMovementAllowed;
     private readonly ICallGateSubscriber<Vector3, bool, float, bool> moveCloseTo;
     private readonly ICallGateSubscriber<object> stop;
@@ -24,7 +27,10 @@ public sealed class VNavmeshIpc : IpcBase
         var pi = Plugin.PluginInterface;
         isReady = pi.GetIpcSubscriber<bool>("vnavmesh.Nav.IsReady");
         buildProgress = pi.GetIpcSubscriber<float>("vnavmesh.Nav.BuildProgress");
+        numWaypoints = pi.GetIpcSubscriber<int>("vnavmesh.Path.NumWaypoints");
+        getTolerance = pi.GetIpcSubscriber<float>("vnavmesh.Path.GetTolerance");
         setTolerance = pi.GetIpcSubscriber<float, object>("vnavmesh.Path.SetTolerance");
+        getMovementAllowed = pi.GetIpcSubscriber<bool>("vnavmesh.Path.GetMovementAllowed");
         setMovementAllowed = pi.GetIpcSubscriber<bool, object>("vnavmesh.Path.SetMovementAllowed");
         moveCloseTo = pi.GetIpcSubscriber<Vector3, bool, float, bool>("vnavmesh.SimpleMove.PathfindAndMoveCloseTo");
         stop = pi.GetIpcSubscriber<object>("vnavmesh.Path.Stop");
@@ -63,6 +69,13 @@ public sealed class VNavmeshIpc : IpcBase
         Safe(() => setTolerance.InvokeAction(0.25f), "SetTolerance");
         Safe(() => setMovementAllowed.InvokeAction(true), "SetMovementAllowed");
     }
+
+    /// <summary>What vnavmesh's path follower holds right now — for the log.</summary>
+    public string Diag()
+        => $"waypoints={Safe(() => numWaypoints.InvokeFunc(), -1, "NumWaypoints")} " +
+           $"tolerance={Safe(() => getTolerance.InvokeFunc(), -1f, "GetTolerance"):0.##} " +
+           $"movementAllowed={Safe(() => getMovementAllowed.InvokeFunc(), false, "GetMovementAllowed")} " +
+           $"pathfinding={IsPathfinding} running={IsMoving}";
 
     /// <summary>
     /// Turns an X/Z with unknown height into a point on the mesh: probe straight down first,
