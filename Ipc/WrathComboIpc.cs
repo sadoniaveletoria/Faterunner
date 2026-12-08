@@ -31,11 +31,8 @@ public sealed class WrathComboIpc : IpcBase
     private readonly ICallGateSubscriber<Guid, bool, object> setAutoRotationState;
     private readonly ICallGateSubscriber<Guid, object> setCurrentJobReady;
     private readonly ICallGateSubscriber<Guid, AutoRotationConfigOption, object, object> setConfigState;
-    private readonly ICallGateSubscriber<bool> getAutoRotationState;
     private readonly ICallGateSubscriber<bool> isCurrentJobReady;
-    private readonly ICallGateSubscriber<object, object?> getConfigState;
     private readonly ICallGateSubscriber<Guid, string, bool, object> setComboOptionState;
-    private readonly ICallGateSubscriber<string, bool> getComboOptionState;
 
     private Guid? lease;
     private bool? lastAutoRotation;
@@ -48,11 +45,8 @@ public sealed class WrathComboIpc : IpcBase
         setAutoRotationState = pi.GetIpcSubscriber<Guid, bool, object>("WrathCombo.SetAutoRotationState");
         setCurrentJobReady = pi.GetIpcSubscriber<Guid, object>("WrathCombo.SetCurrentJobAutoRotationReady");
         setConfigState = pi.GetIpcSubscriber<Guid, AutoRotationConfigOption, object, object>("WrathCombo.SetAutoRotationConfigState");
-        getAutoRotationState = pi.GetIpcSubscriber<bool>("WrathCombo.GetAutoRotationState");
         isCurrentJobReady = pi.GetIpcSubscriber<bool>("WrathCombo.IsCurrentJobAutoRotationReady");
-        getConfigState = pi.GetIpcSubscriber<object, object?>("WrathCombo.GetAutoRotationConfigState");
         setComboOptionState = pi.GetIpcSubscriber<Guid, string, bool, object>("WrathCombo.SetComboOptionState");
-        getComboOptionState = pi.GetIpcSubscriber<string, bool>("WrathCombo.GetComboOptionState");
     }
 
     public bool HasLease => lease != null;
@@ -62,20 +56,6 @@ public sealed class WrathComboIpc : IpcBase
     /// while FateRunner held it, or Wrath reloaded). None of our overrides apply until we take a new one.
     /// </summary>
     public bool LeaseLost { get; private set; }
-
-    /// <summary>Drops the dead lease and takes a fresh one with the same overrides.</summary>
-    public bool Reacquire(bool configureForFarming, uint classJobId)
-    {
-        lease = null;
-        lastAutoRotation = null;
-        suppressingPullOptions = false;
-        userOptionValues.Clear();
-        LeaseLost = false;
-        Plugin.Log.Warning("Wrath lease was cancelled (a Wrath setting changed or Wrath reloaded) — taking a new one.");
-        if (!Acquire(configureForFarming)) return false;
-        ReadyCurrentJob(classJobId, configureForFarming);
-        return true;
-    }
 
     /// <summary>Takes control of Auto-Rotation and readies the current job. Returns false if Wrath refused.</summary>
     public bool Acquire(bool configureForFarming)
@@ -128,44 +108,6 @@ public sealed class WrathComboIpc : IpcBase
         Call($"SetComboOptionState {preset}=off", () => setComboOptionState.InvokeFunc(l, preset, false), alwaysLog: true);
     }
 
-    private bool suppressingPullOptions;
-    private readonly System.Collections.Generic.Dictionary<string, bool> userOptionValues = new();
-
-    /// <summary>
-    /// Some combo options pick an action the game only allows in combat (RDM Manafication). Out of combat Wrath
-    /// keeps choosing it, the game refuses ("Cannot execute at this time"), and Wrath never reaches its real
-    /// opener — even a Jolt pressed by hand is turned into Manafication by Wrath's button replacement.
-    /// While pulling, those options are held off; once in combat they go back to the user's own setting.
-    /// </summary>
-    public void SetPullSuppression(uint classJobId, bool suppress)
-    {
-        if (lease is not { } l || suppress == suppressingPullOptions) return;
-        if (!InCombatOnlyOptions.TryGetValue(classJobId, out var options)) return;
-        suppressingPullOptions = suppress;
-
-        foreach (var option in options)
-        {
-            if (suppress)
-            {
-                // Read the user's own value once, before our override hides it.
-                if (!userOptionValues.ContainsKey(option))
-                    userOptionValues[option] = Safe(() => getComboOptionState.InvokeFunc(option), true, $"GetComboOptionState {option}");
-                Call($"SetComboOptionState {option}=off (pulling)", () => setComboOptionState.InvokeFunc(l, option, false), alwaysLog: true);
-            }
-            else
-            {
-                var userValue = userOptionValues.GetValueOrDefault(option, true);
-                Call($"SetComboOptionState {option}={(userValue ? "on" : "off")} (in combat)", () => setComboOptionState.InvokeFunc(l, option, userValue), alwaysLog: true);
-            }
-        }
-    }
-
-    /// <summary>Per job: Wrath options whose action can only be used in combat. Preset names from Wrath 1.0.4.27.</summary>
-    private static readonly System.Collections.Generic.Dictionary<uint, string[]> InCombatOnlyOptions = new()
-    {
-        [35] = ["RDM_ST_Manafication", "RDM_AoE_Manafication"],
-    };
-
     private static readonly System.Collections.Generic.Dictionary<uint, string> OpenerPresets = new()
     {
         [19] = "PLD_ST_AdvancedMode_BalanceOpener",
@@ -211,27 +153,12 @@ public sealed class WrathComboIpc : IpcBase
         }
     }
 
-    /// <summary>What Wrath itself reports right now — for the DIAG log line.</summary>
-    public string DiagSummary()
-    {
-        if (!IsAvailable) return "wrath=not loaded";
-        string Cfg(AutoRotationConfigOption o)
-            => Safe(() => getConfigState.InvokeFunc((int)o)?.ToString() ?? "null", "error", $"GetConfig {o}");
-        return $"wrathOn={Safe(() => getAutoRotationState.InvokeFunc().ToString(), "error", "GetAutoRotationState")} " +
-               $"wrathJobReady={IsCurrentJobReady?.ToString() ?? "error"} " +
-               $"wrathInCombatOnly={Cfg(AutoRotationConfigOption.InCombatOnly)} " +
-               $"wrathOnlyAttackInCombat={Cfg(AutoRotationConfigOption.OnlyAttackInCombat)} " +
-               $"wrathDpsMode={Cfg(AutoRotationConfigOption.DPSRotationMode)}";
-    }
-
     public void Release()
     {
         if (lease is not { } l) return;
         Safe(() => releaseControl.InvokeAction(l), "ReleaseControl");
         lease = null;
         lastAutoRotation = null;
-        suppressingPullOptions = false;
-        userOptionValues.Clear();
         LeaseLost = false;
     }
 

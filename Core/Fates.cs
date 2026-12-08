@@ -20,6 +20,17 @@ public sealed record FateInfo(
 
 public static unsafe class Fates
 {
+    /// <summary>Short lower-case name of a FATE kind ("kill", "hand-in"…).</summary>
+    public static string KindName(FateKind k) => k switch
+    {
+        FateKind.Kill => "kill",
+        FateKind.Boss => "boss",
+        FateKind.HandIn => "hand-in",
+        FateKind.Escort => "escort",
+        FateKind.Defend => "defend",
+        _ => "FATE",
+    };
+
     /// <summary>Every FATE the game knows about in this zone right now.</summary>
     public static List<FateInfo> All()
     {

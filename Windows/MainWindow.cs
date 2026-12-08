@@ -13,6 +13,7 @@ public sealed class MainWindow : Window
 {
     private readonly Plugin p;
     private readonly string version;
+    private int tab;
 
     public MainWindow(Plugin plugin) : base("FateRunner###FateRunnerMain")
     {
@@ -32,7 +33,19 @@ public sealed class MainWindow : Window
         var e = p.Engine;
         var changed = false;
 
-        // ---- Header ----
+        DrawHeader(c, e);
+        DrawHero(c, e);
+        DrawStats(c, e);
+        changed |= DrawControls(c, e);
+        changed |= DrawTabs(c, e);
+
+        if (changed) c.Save();
+    }
+
+    // ---------------- Header: logo, name, version, plugin chips ----------------
+
+    private void DrawHeader(Configuration c, FateEngine e)
+    {
         var right = ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X;
         Ui.Logo(ImGui.GetTextLineHeight() + 6);
         ImGui.SameLine(0, 8);
@@ -56,13 +69,14 @@ public sealed class MainWindow : Window
             Ui.Chip(chips[i].Item1, chips[i].Item2, $"{chips[i].Item1}: {(chips[i].Item2 ? "detected" : "not detected")}\n{chips[i].Item3}");
         }
         ImGui.Dummy(new Vector2(0, 2));
+    }
 
-        DrawHero(c, e);
-        DrawStats(c, e);
-        changed |= DrawControls(c, e);
+    // ---------------- Tabs ----------------
 
-        // ---- Tabs ----
-        var overview = e.Running || Plugin.ObjectTable.LocalPlayer != null ? e.Overview() : new List<FateEngine.FateRow>();
+    private bool DrawTabs(Configuration c, FateEngine e)
+    {
+        var changed = false;
+        var overview = e.Running || Plugin.ObjectTable.LocalPlayer != null ? e.Overview() : new List<FateRow>();
         var leveling = c.Goal == RunGoal.Leveling;
         var zoneCount = leveling ? FateZones.ForLevel(Game.JobLevel).Count : c.Zones.Count;
         Ui.TabStrip("##tabs", new[]
@@ -82,11 +96,8 @@ public sealed class MainWindow : Window
             default: changed |= DrawTravel(c, e); break;
         }
         ImGui.EndChild();
-
-        if (changed) c.Save();
+        return changed;
     }
-
-    private int tab;
 
     // ---------------- Hero: ring + phase + current FATE ----------------
 
@@ -244,7 +255,7 @@ public sealed class MainWindow : Window
 
     // ---------------- Tab: FATEs here ----------------
 
-    private void DrawFatesHere(List<FateEngine.FateRow> rows)
+    private void DrawFatesHere(List<FateRow> rows)
     {
         ImGui.Dummy(new Vector2(0, 2));
         var zone = (uint)Plugin.ClientState.TerritoryType;

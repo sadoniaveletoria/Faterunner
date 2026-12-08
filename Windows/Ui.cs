@@ -6,15 +6,9 @@ using Dalamud.Interface.Textures;
 
 namespace FateRunner.Windows;
 
-/// <summary>Small shared look for FateRunner's windows: colours, status dots, section headers, pills, help markers.</summary>
+/// <summary>Generic widgets shared by FateRunner's windows: dots, sections, pills, chips, toggles, bars, panels, tabs, stat boxes, buttons.</summary>
 public static partial class Ui
 {
-    public static readonly Vector4 Accent = new(0.55f, 0.78f, 1f, 1f);
-    public static readonly Vector4 Good = new(0.36f, 0.85f, 0.42f, 1f);
-    public static readonly Vector4 Bad = new(0.95f, 0.36f, 0.36f, 1f);
-    public static readonly Vector4 Warn = new(1f, 0.78f, 0.3f, 1f);
-    public static readonly Vector4 Muted = new(0.62f, 0.62f, 0.66f, 1f);
-
     /// <summary>A filled dot, vertically centred on the current text line.</summary>
     public static void Dot(Vector4 color, float radius = 4.5f)
     {
@@ -25,21 +19,6 @@ public static partial class Ui
         dl.AddCircleFilled(center, radius, ImGui.GetColorU32(color));
         dl.AddCircle(center, radius, ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 0.45f)));
         ImGui.Dummy(new Vector2(radius * 2 + 2, h));
-    }
-
-    /// <summary>
-    /// Plugin status: green dot when it's loaded, red when it isn't. Hover for what FateRunner uses it for.
-    /// </summary>
-    public static void PluginStatus(string name, bool loaded, bool required, string usedFor)
-    {
-        ImGui.BeginGroup();
-        Dot(loaded ? Good : Bad);
-        ImGui.SameLine(0, 4);
-        if (loaded) ImGui.TextUnformatted(name);
-        else ImGui.TextColored(required ? Bad : Muted, name);
-        ImGui.EndGroup();
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip($"{name}: {(loaded ? "detected" : "not detected")}{(required ? " (required)" : " (optional)")}\n{usedFor}");
     }
 
     /// <summary>Coloured section title with a thin rule under it.</summary>
@@ -83,17 +62,6 @@ public static partial class Ui
         }
     }
 
-    /// <summary>A button tinted with a colour (green Start, red Stop…).</summary>
-    public static bool ColorButton(string label, Vector4 color, Vector2 size = default)
-    {
-        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(color.X * 0.55f, color.Y * 0.55f, color.Z * 0.55f, 0.85f));
-        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(color.X * 0.7f, color.Y * 0.7f, color.Z * 0.7f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(color.X * 0.85f, color.Y * 0.85f, color.Z * 0.85f, 1f));
-        var clicked = ImGui.Button(label, size);
-        ImGui.PopStyleColor(3);
-        return clicked;
-    }
-
     /// <summary>A bordered, rounded panel. Use with <c>using (Ui.Card("id", height)) { … }</c>.</summary>
     public static CardScope Card(string id, float height) => new(id, height);
 
@@ -114,28 +82,6 @@ public static partial class Ui
             ImGui.PopStyleVar(2);
         }
     }
-
-    /// <summary>Two-colour "label value" text, e.g. "Data  254 items".</summary>
-    public static void LabelValue(string label, string value, Vector4? valueColor = null)
-    {
-        ImGui.TextColored(Muted, label);
-        ImGui.SameLine();
-        if (valueColor is { } c) ImGui.TextColored(c, value);
-        else ImGui.TextUnformatted(value);
-    }
-
-    public static Vector4 StateColor(bool failed, bool done, bool running)
-        => failed ? Bad : done ? Good : running ? Warn : Muted;
-
-    public static float Clamp01(float v) => Math.Clamp(v, 0f, 1f);
-
-    public static readonly Vector4 Track = new(0.17f, 0.19f, 0.23f, 1f);
-    public static readonly Vector4 CardBg = new(0.11f, 0.13f, 0.17f, 1f);
-    public static readonly Vector4 Border = new(0.17f, 0.20f, 0.25f, 1f);
-    public static readonly Vector4 Blue = new(0.44f, 0.71f, 1f, 1f);
-
-    private static uint U32(Vector4 c) => ImGui.GetColorU32(c);
-    private static Vector4 Alpha(Vector4 c, float a) => new(c.X, c.Y, c.Z, a);
 
     /// <summary>A rounded chip with a status dot, e.g. a plugin. Hover text explains it.</summary>
     public static void Chip(string text, bool ok, string tooltip)
@@ -197,84 +143,6 @@ public static partial class Ui
             dl.AddRectFilled(pos, pos + new Vector2(Math.Max(height, width * fraction), height),
                              U32(color ?? (fraction >= 1f ? Good : Blue)), height / 2);
         ImGui.Dummy(new Vector2(width, height + 2));
-    }
-
-    public enum StepMark { Pending, Active, Done, Failed }
-
-    /// <summary>Horizontal step track (Farm — Reduce — Buy …) with dots and labels.</summary>
-    public static void StepTrack(IReadOnlyList<(string Label, StepMark Mark)> steps)
-    {
-        if (steps.Count == 0) return;
-        var width = ImGui.GetContentRegionAvail().X;
-        var pos = ImGui.GetCursorScreenPos() + new Vector2(0, 7);
-        var dl = ImGui.GetWindowDrawList();
-        var seg = width / steps.Count;
-        dl.AddLine(pos, pos + new Vector2(width, 0), U32(Track), 3f);
-        for (var i = 0; i < steps.Count; i++)
-        {
-            var (label, mark) = steps[i];
-            var cx = pos.X + seg * i + seg / 2;
-            var col = mark switch { StepMark.Done => Good, StepMark.Active => Warn, StepMark.Failed => Bad, _ => Track };
-            if (mark is StepMark.Done or StepMark.Active or StepMark.Failed)
-                dl.AddLine(new Vector2(pos.X + seg * i, pos.Y), new Vector2(mark == StepMark.Done ? pos.X + seg * (i + 1) : cx, pos.Y), U32(mark == StepMark.Done ? Good : col), 3f);
-            if (mark == StepMark.Active) dl.AddCircleFilled(new Vector2(cx, pos.Y), 9f, U32(Alpha(Warn, 0.25f)));
-            dl.AddCircleFilled(new Vector2(cx, pos.Y), 5.5f, U32(col));
-            dl.AddCircle(new Vector2(cx, pos.Y), 6.5f, U32(new Vector4(0.08f, 0.09f, 0.11f, 1f)), 0, 2f);
-            var ts = ImGui.CalcTextSize(label);
-            dl.AddText(new Vector2(cx - ts.X / 2, pos.Y + 11), U32(mark == StepMark.Pending ? Muted : new Vector4(0.9f, 0.91f, 0.93f, 1f)), label);
-        }
-        ImGui.Dummy(new Vector2(width, 14 + ImGui.GetTextLineHeight() + 4));
-    }
-
-    /// <summary>Circular progress ring with the percentage inside.</summary>
-    public static void Ring(float fraction, float radius = 19f)
-    {
-        fraction = Clamp01(fraction);
-        var pos = ImGui.GetCursorScreenPos();
-        var c = pos + new Vector2(radius, radius);
-        var dl = ImGui.GetWindowDrawList();
-        dl.AddCircle(c, radius - 3, U32(Track), 48, 5f);
-        if (fraction > 0)
-        {
-            var start = -MathF.PI / 2;
-            dl.PathArcTo(c, radius - 3, start, start + MathF.PI * 2 * fraction, 48);
-            dl.PathStroke(U32(fraction >= 1 ? Good : Good), ImDrawFlags.None, 5f);
-        }
-        var text = $"{(int)(fraction * 100)}%";
-        var ts = ImGui.CalcTextSize(text);
-        dl.AddText(c - ts / 2, U32(new Vector4(0.92f, 0.93f, 0.95f, 1f)), text);
-        ImGui.Dummy(new Vector2(radius * 2, radius * 2));
-    }
-
-    /// <summary>Step marker for lists: ✓ done, glowing ring for current, empty ring for pending, red for failed.</summary>
-    public static void CheckCircle(StepMark mark)
-    {
-        var h = ImGui.GetTextLineHeight();
-        var r = h * 0.42f;
-        var pos = ImGui.GetCursorScreenPos();
-        var c = pos + new Vector2(r + 1, h / 2 + 1);
-        var dl = ImGui.GetWindowDrawList();
-        switch (mark)
-        {
-            case StepMark.Done:
-                dl.AddCircleFilled(c, r, U32(new Vector4(0.18f, 0.49f, 0.27f, 1f)));
-                dl.AddLine(c + new Vector2(-r * 0.45f, 0), c + new Vector2(-r * 0.1f, r * 0.38f), U32(new Vector4(1, 1, 1, 1)), 1.8f);
-                dl.AddLine(c + new Vector2(-r * 0.1f, r * 0.38f), c + new Vector2(r * 0.5f, -r * 0.35f), U32(new Vector4(1, 1, 1, 1)), 1.8f);
-                break;
-            case StepMark.Active:
-                dl.AddCircleFilled(c, r + 3, U32(Alpha(Warn, 0.2f)));
-                dl.AddCircle(c, r - 1, U32(Warn), 0, 2.4f);
-                break;
-            case StepMark.Failed:
-                dl.AddCircleFilled(c, r, U32(Bad));
-                dl.AddLine(c - new Vector2(r * 0.4f, r * 0.4f), c + new Vector2(r * 0.4f, r * 0.4f), U32(new Vector4(1, 1, 1, 1)), 1.8f);
-                dl.AddLine(c + new Vector2(-r * 0.4f, r * 0.4f), c + new Vector2(r * 0.4f, -r * 0.4f), U32(new Vector4(1, 1, 1, 1)), 1.8f);
-                break;
-            default:
-                dl.AddCircle(c, r - 1, U32(new Vector4(0.25f, 0.27f, 0.31f, 1f)), 0, 2f);
-                break;
-        }
-        ImGui.Dummy(new Vector2(r * 2 + 4, h));
     }
 
     /// <summary>The game's icon for an item (a grey square while it loads).</summary>
@@ -364,70 +232,6 @@ public static partial class Ui
         ImGui.Dummy(end - start);
     }
 
-    /// <summary>Panel inner width (for laying out inside a panel).</summary>
-    public static float PanelInner(float width) => width - PanelPad.X * 2;
-
-    /// <summary>Section title inside a panel: a numbered badge, the title, and a muted note on the right.</summary>
-    public static void StepHeader(int number, string title, string right = "")
-    {
-        var h = ImGui.GetTextLineHeight();
-        var pos = ImGui.GetCursorScreenPos();
-        var dl = ImGui.GetWindowDrawList();
-        var r = h * 0.55f;
-        var c = pos + new Vector2(r, h / 2);
-        dl.AddCircleFilled(c, r, U32(new Vector4(0.15f, 0.21f, 0.31f, 1f)));
-        var n = number.ToString();
-        var ns = ImGui.CalcTextSize(n);
-        dl.AddText(c - ns / 2, U32(Blue), n);
-        ImGui.Dummy(new Vector2(r * 2, h));
-        ImGui.SameLine(0, 8);
-        ImGui.TextColored(new Vector4(0.9f, 0.91f, 0.93f, 1f), title);
-        if (right.Length > 0)
-        {
-            // Measure on the same line as the title, then push the note to the right edge.
-            ImGui.SameLine(0, 8);
-            var w = ImGui.CalcTextSize(right).X;
-            var gap = AvailX() - w;
-            if (gap > 0) ImGui.SetCursorPosX(ImGui.GetCursorPosX() + gap);
-            ImGui.TextColored(Muted, right);
-        }
-        ImGui.Dummy(new Vector2(0, 1));
-    }
-
-    /// <summary>
-    /// An item line: small game icon, name, a right-aligned value (e.g. "4 / 10"), an optional thin progress bar
-    /// under the name, and an optional muted note under that.
-    /// </summary>
-    public static void ItemRow(uint iconId, string name, string right, Vector4? rightColor = null, float? fraction = null, string? note = null)
-    {
-        var h = ImGui.GetTextLineHeight();
-        var width = AvailX();
-        var start = ImGui.GetCursorPosX();
-        ItemIcon(iconId, h + 4);
-        ImGui.SameLine(0, 8);
-        ImGui.BeginGroup();
-        var nameX = ImGui.GetCursorPosX();
-        var rightW = ImGui.CalcTextSize(right).X;
-        var nameMax = width - (nameX - start) - rightW - 12;
-        var shown = name;
-        while (shown.Length > 4 && ImGui.CalcTextSize(shown).X > nameMax) shown = shown[..^2] + "…";
-        ImGui.TextUnformatted(shown);
-        if (right.Length > 0)
-        {
-            ImGui.SameLine();
-            ImGui.SetCursorPosX(start + width - rightW);
-            ImGui.TextColored(rightColor ?? Muted, right);
-        }
-        if (fraction is { } f) Bar(f, width - (nameX - start), 3f);
-        if (!string.IsNullOrEmpty(note))
-        {
-            ImGui.PushTextWrapPos(start + width);
-            ImGui.TextColored(Muted, note);
-            ImGui.PopTextWrapPos();
-        }
-        ImGui.EndGroup();
-    }
-
     /// <summary>A muted line with a coloured lead dot, for notes and warnings.</summary>
     public static void Note(string text, Vector4 color)
     {
@@ -438,23 +242,141 @@ public static partial class Ui
         ImGui.PopTextWrapPos();
     }
 
-    /// <summary>The FateRunner window look (rounded frames, dark background). Pair with <see cref="PopWindowStyle"/>.</summary>
-    public static void PushWindowStyle()
+    /// <summary>Shortens text with "…" to fit a width.</summary>
+    public static string Fit(string text, float maxWidth)
     {
-        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 5f);
-        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(9, 4));
-        ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, new Vector2(8, 6));
-        ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 8f);
-        ImGui.PushStyleColor(ImGuiCol.WindowBg, new Vector4(0.086f, 0.094f, 0.114f, 0.98f));
-        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.15f, 0.21f, 0.31f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.2f, 0.29f, 0.42f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.FrameBg, new Vector4(0.14f, 0.16f, 0.2f, 1f));
-        ImGui.PushStyleColor(ImGuiCol.TitleBgActive, new Vector4(0.12f, 0.16f, 0.24f, 1f));
+        if (maxWidth <= 0) return "";
+        if (ImGui.CalcTextSize(text).X <= maxWidth) return text;
+        var s = text;
+        while (s.Length > 1 && ImGui.CalcTextSize(s + "…").X > maxWidth) s = s[..^1];
+        return s.TrimEnd() + "…";
     }
 
-    public static void PopWindowStyle()
+    public static string Clock(long seconds) => seconds >= 3600 ? $"{seconds / 3600}:{seconds % 3600 / 60:D2}:{seconds % 60:D2}" : $"{seconds / 60}:{seconds % 60:D2}";
+
+    /// <summary>Segmented buttons (one of N), e.g. the run mode. Returns true when the choice changed.</summary>
+    public static bool Segmented(string id, IReadOnlyList<string> labels, ref int selected, float width, float height)
     {
-        ImGui.PopStyleColor(5);
-        ImGui.PopStyleVar(4);
+        var pos = ImGui.GetCursorScreenPos();
+        var dl = ImGui.GetWindowDrawList();
+        dl.AddRectFilled(pos, pos + new Vector2(width, height), U32(CardBg), 9f);
+        dl.AddRect(pos, pos + new Vector2(width, height), U32(Border), 9f);
+        var n = labels.Count;
+        var segW = (width - 6 - 3 * (n - 1)) / n;
+        var changed = false;
+        for (var i = 0; i < n; i++)
+        {
+            var p = pos + new Vector2(3 + i * (segW + 3), 3);
+            var size = new Vector2(segW, height - 6);
+            ImGui.SetCursorScreenPos(p);
+            if (ImGui.InvisibleButton($"{id}{i}", size) && selected != i) { selected = i; changed = true; }
+            var hovered = ImGui.IsItemHovered();
+            var on = selected == i;
+            if (on)
+            {
+                dl.AddRectFilled(p, p + size, U32(new Vector4(0.173f, 0.133f, 0.098f, 1f)), 7f);
+                dl.AddRect(p, p + size, U32(new Vector4(0.29f, 0.204f, 0.125f, 1f)), 7f);
+            }
+            else if (hovered) dl.AddRectFilled(p, p + size, U32(new Vector4(1, 1, 1, 0.04f)), 7f);
+            var ts = ImGui.CalcTextSize(labels[i]);
+            dl.AddText(p + size / 2 - ts / 2, U32(on ? Fate : hovered ? TextBright : Muted), labels[i]);
+        }
+        ImGui.SetCursorScreenPos(pos);
+        ImGui.Dummy(new Vector2(width, height));
+        return changed;
+    }
+
+    /// <summary>A row of tabs with an orange underline on the open one, and an optional small count per tab.</summary>
+    public static void TabStrip(string id, IReadOnlyList<(string Label, string Count)> tabs, ref int selected)
+    {
+        var width = AvailX();
+        var pos = ImGui.GetCursorScreenPos();
+        var h = ImGui.GetTextLineHeight() + 12;
+        var dl = ImGui.GetWindowDrawList();
+        dl.AddLine(pos + new Vector2(0, h), pos + new Vector2(width, h), U32(Border), 1f);
+        var x = pos.X;
+        for (var i = 0; i < tabs.Count; i++)
+        {
+            var (label, count) = tabs[i];
+            var ls = ImGui.CalcTextSize(label);
+            var cs = count.Length > 0 ? ImGui.CalcTextSize(count) : Vector2.Zero;
+            var w = ls.X + (count.Length > 0 ? cs.X * 0.9f + 6 : 0) + 22;
+            var p = new Vector2(x, pos.Y);
+            ImGui.SetCursorScreenPos(p);
+            if (ImGui.InvisibleButton($"{id}{i}", new Vector2(w, h))) selected = i;
+            var hovered = ImGui.IsItemHovered();
+            var on = selected == i;
+            dl.AddText(p + new Vector2(11, 6), U32(on ? TextBright : hovered ? new Vector4(0.8f, 0.81f, 0.84f, 1f) : Muted), label);
+            if (count.Length > 0)
+            {
+                ImGui.SetWindowFontScale(0.9f);
+                dl.AddText(p + new Vector2(11 + ls.X + 5, 7), U32(Dim), count);
+                ImGui.SetWindowFontScale(1f);
+            }
+            if (on) dl.AddRectFilled(p + new Vector2(4, h - 2), p + new Vector2(w - 4, h + 0.5f), U32(Fate), 1.5f);
+            x += w + 2;
+        }
+        ImGui.SetCursorScreenPos(pos);
+        ImGui.Dummy(new Vector2(width, h + 4));
+    }
+
+    /// <summary>A small box with a big value and a label under it (the stat strip).</summary>
+    public static void StatBox(string value, string label, float width, Vector4? valueColor = null)
+    {
+        var h = ImGui.GetTextLineHeight();
+        var height = h * 2.35f + 12;
+        var pos = ImGui.GetCursorScreenPos();
+        var dl = ImGui.GetWindowDrawList();
+        dl.AddRectFilled(pos, pos + new Vector2(width, height), U32(CardBg), 9f);
+        dl.AddRect(pos, pos + new Vector2(width, height), U32(Border), 9f);
+        ImGui.SetWindowFontScale(1.22f);
+        dl.AddText(pos + new Vector2(10, 6), U32(valueColor ?? TextBright), Fit(value, width - 16));
+        var vh = ImGui.GetTextLineHeight();
+        ImGui.SetWindowFontScale(0.9f);
+        dl.AddText(pos + new Vector2(10, 6 + vh + 1), U32(Muted), Fit(label, width - 16));
+        ImGui.SetWindowFontScale(1f);
+        ImGui.Dummy(new Vector2(width, height));
+    }
+
+    /// <summary>A small flat button (All / None).</summary>
+    public static bool MiniButton(string label)
+    {
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(8, 1));
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 6f);
+        ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.133f, 0.149f, 0.18f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.19f, 0.21f, 0.25f, 1f));
+        ImGui.PushStyleColor(ImGuiCol.Text, Muted);
+        var clicked = ImGui.Button(label);
+        ImGui.PopStyleColor(3);
+        ImGui.PopStyleVar(2);
+        return clicked;
+    }
+
+    /// <summary>Width of a <see cref="MiniButton"/>.</summary>
+    public static float MiniButtonWidth(string label)
+    {
+        var l = label.Contains("##") ? label[..label.IndexOf("##", StringComparison.Ordinal)] : label;
+        return ImGui.CalcTextSize(l).X + 16;
+    }
+
+    /// <summary>The big Start / Stop button (gradient fill, soft glow).</summary>
+    public static bool BigButton(string id, string label, Vector4 color, Vector2 size)
+    {
+        var pos = ImGui.GetCursorScreenPos();
+        var clicked = ImGui.InvisibleButton(id, size);
+        var hovered = ImGui.IsItemHovered();
+        var held = ImGui.IsItemActive();
+        var dl = ImGui.GetWindowDrawList();
+        var top = hovered ? Lerp(color, new Vector4(1, 1, 1, 1), 0.12f) : color;
+        var bottom = Lerp(color, new Vector4(0, 0, 0, 1), held ? 0.4f : 0.28f);
+        dl.AddRectFilled(pos + new Vector2(0, 3), pos + size + new Vector2(0, 3), U32(new Vector4(color.X, color.Y, color.Z, 0.18f)), 10f);
+        dl.AddRectFilled(pos, pos + size, U32(bottom), 10f);
+        dl.AddRectFilledMultiColor(pos + new Vector2(0, 6), pos + size - new Vector2(0, 6), U32(top), U32(top), U32(bottom), U32(bottom));
+        dl.AddRectFilled(pos, pos + new Vector2(size.X, 10), U32(top), 10f, ImDrawFlags.RoundCornersTop);
+        ImGui.SetWindowFontScale(1.12f);
+        var ts = ImGui.CalcTextSize(label);
+        dl.AddText(pos + size / 2 - ts / 2, U32(new Vector4(1, 1, 1, 1)), label);
+        ImGui.SetWindowFontScale(1f);
+        return clicked;
     }
 }
