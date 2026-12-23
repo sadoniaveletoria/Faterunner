@@ -15,14 +15,14 @@ using CsGameObject = FFXIVClientStructs.FFXIV.Client.Game.Object.GameObject;
 
 namespace FateRunner.Core;
 
-public enum RunPhase { Idle, ToZone, Choosing, Travel, StartNpc, InFate, AfterFate, Dead, Done, Failed }
+public enum RunPhase { Idle, ToZone, Choosing, Travel, StartNpc, InFate, Hunt, AfterFate, Dead, Done, Failed }
 
 /// <summary>
 /// The FATE loop: be in a gemstone zone, pick the best FATE, fly there, level sync, and finish it — killing its enemies
 /// (Wrath Combo's Auto-Rotation does the fighting), handing in items, following an escort, or talking to the NPC that
 /// starts it. When the zone runs dry it hops to the next one; it stops at the gemstone goal (or near the cap).
 /// </summary>
-public sealed unsafe class FateEngine : IDisposable
+public sealed unsafe partial class FateEngine : IDisposable
 {
     private readonly Configuration cfg;
     private readonly VNavmeshIpc nav;
@@ -129,6 +129,7 @@ public sealed unsafe class FateEngine : IDisposable
         blacklist.Clear();
         badZones.Clear();
         chocobo.Reset();
+        ResetHunt();
         Current = null;
         currentId = 0;
         wrathTries = 0;
@@ -184,7 +185,7 @@ public sealed unsafe class FateEngine : IDisposable
     /// <summary>The relic step this run is doing (fixed at Start).</summary>
     public RelicStep RelicStep { get; private set; }
 
-    private string RelicProgress => Relic.Total(RelicStep) is var (have, need) ? $"{have:N0}/{need:N0} {Relic.Unit(RelicStep)}" : "";
+    private string RelicProgress => Relic.Total(RelicStep) is var (have, need) ? $"{have:N0}/{need:N0} {Relic.Unit(RelicStep)}{Relic.EnemyProgress(RelicStep)}" : "";
 
     private void ReleaseWrath()
     {
@@ -276,6 +277,7 @@ public sealed unsafe class FateEngine : IDisposable
             case RunPhase.Travel: TickTravel(me); break;
             case RunPhase.StartNpc: TickStartNpc(me); break;
             case RunPhase.InFate: TickInFate(me); break;
+            case RunPhase.Hunt: TickHunt(me); break;
             case RunPhase.AfterFate:
                 Status = "FATE done — collecting the reward";
                 if (InPhase < TimeSpan.FromSeconds(4)) break;
@@ -297,7 +299,7 @@ public sealed unsafe class FateEngine : IDisposable
     {
         if (Goal == RunGoal.Leveling) return Game.JobLevel >= Target ? $"Reached Lv{Game.JobLevel}" : null;
         // The gemstone cap doesn't stop a relic run: its progress still counts when the gemstones don't.
-        if (Goal == RunGoal.Relic) return Relic.Done(RelicStep) ? $"{Relic.StepName(RelicStep)}: FATEs done ({RelicProgress})" : null;
+        if (Goal == RunGoal.Relic) return Relic.Done(RelicStep) ? $"{Relic.StepName(RelicStep)}: done ({RelicProgress})" : null;
         var gems = Game.Gemstones;
         if (Goal == RunGoal.Gemstones && gems >= Target) return $"Reached {gems:N0} Bicolor Gemstones";
         if (cfg.StopNearCap && gems >= Game.GemstoneCap - cfg.CapMargin) return $"Bicolor Gemstones at {gems:N0}/1,500 — stopping before the cap";
@@ -473,9 +475,10 @@ public sealed unsafe class FateEngine : IDisposable
         if ((uint)Plugin.ClientState.TerritoryType != TargetZone || !UsableZones().Contains(TargetZone)) { Enter(RunPhase.ToZone, "Back to a FATE zone"); return; }
         if (Plugin.Condition[ConditionFlag.InCombat] && FightAttackers(me)) return;
         StopFighting();
-        var pick = Candidates(me).FirstOrDefault();
+        var pick = WantsFates ? Candidates(me).FirstOrDefault() : null;
         if (pick == null)
         {
+            if (TryHunt()) return;
             if (emptySince == DateTime.MinValue) emptySince = DateTime.UtcNow;
             var waited = DateTime.UtcNow - emptySince;
             Status = $"No FATEs to do in {FateZones.Name(TargetZone)} — waiting ({(int)waited.TotalSeconds}s)";

@@ -64,6 +64,11 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Final Phantasm: highest-rating FATEs done, per character (content id) and zone.</summary>
     public Dictionary<ulong, Dictionary<uint, int>> RelicGold { get; set; } = new();
 
+    /// <summary>Final Phantasm: also hunt the crystal's enemies between FATEs.</summary>
+    public bool HuntCrystalEnemies { get; set; } = true;
+    /// <summary>Final Phantasm: crystal enemies slain (name ids), per character.</summary>
+    public Dictionary<ulong, HashSet<uint>> RelicKills { get; set; } = new();
+
     // ---- Zones ----
     // Sets that start filled need Replace: by default loading adds the saved zones to the full set, which re-ticks
     // every zone you unticked.

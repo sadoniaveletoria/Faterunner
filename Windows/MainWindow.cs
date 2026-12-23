@@ -278,7 +278,7 @@ public sealed class MainWindow : Window
         {
             case RelicStep.FinalPhantasm:
                 ImGui.TextColored(Ui.Muted, $"{Relic.GoldPerZone} FATEs at the highest rating in each Dawntrail zone. Open your Knowledge Crystal and look at each zone's field operations " +
-                                            "to load your progress; gold ratings are added from then on. The crystal's enemies and duties are yours to do.");
+                                            "to load your progress; gold ratings are added from then on. Its enemies are hunted between FATEs. The duties are yours to do.");
                 if (Plugin.ObjectTable.LocalPlayer != null)
                 {
                     if (!Relic.QuestAccepted) ImGui.TextColored(Ui.Warn, "You don't have the quest \"Final Phantasm\" right now.");
@@ -398,7 +398,7 @@ public sealed class MainWindow : Window
                 var off = auto && !requested && c.AutoZonesOff.Contains(z.Territory);
                 var need = relic ? e.Relic.InZone(c.RelicStep, z.Territory) : null;
                 var note = !attuned ? "not attuned" : tooLow ? $"needs Lv{z.MinLevel}" : off ? "turned off"
-                         : need is { } n ? (n.Have >= n.Need ? $"done ({n.Have}/{n.Need})" : $"{n.Have}/{n.Need}") : null;
+                         : need is { } n ? (n.Have >= n.Need ? $"done ({n.Have}/{n.Need})" : $"{n.Have}/{n.Need}") + EnemyNote(c, e, z.Territory) : null;
                 var selected = auto ? picks.Contains(z.Territory) : chosen.Contains(z.Territory);
                 var active = e.Running && e.TargetZone == z.Territory;
                 if (Ui.ZoneTile($"##zone{z.Territory}", FateZones.Name(z.Territory), $"Lv{z.MinLevel}–{z.MaxLevel}", note, color,
@@ -408,7 +408,7 @@ public sealed class MainWindow : Window
             }
         }
 
-        if (relic && c.RelicStep == RelicStep.FinalPhantasm) DrawGoldCounts(e);
+        if (relic && c.RelicStep == RelicStep.FinalPhantasm) changed |= DrawGoldCounts(c, e);
 
         ImGui.Dummy(new Vector2(0, 6));
         Ui.BeginPanel();
@@ -436,16 +436,25 @@ public sealed class MainWindow : Window
         return true;
     }
 
-    /// <summary>Final Phantasm: the gold FATEs counted per zone, editable to match the Knowledge Crystal.</summary>
-    private static void DrawGoldCounts(FateEngine e)
+    /// <summary>" · 2/4 enemies" on a Final Phantasm zone tile.</summary>
+    private static string EnemyNote(Configuration c, FateEngine e, uint zone)
+    {
+        if (c.RelicStep != RelicStep.FinalPhantasm || !c.HuntCrystalEnemies) return "";
+        var here = CrystalEnemies.All.Where(x => x.Territory == zone).ToList();
+        return $" · {here.Count(x => e.Relic.Slain(x.NameId))}/{here.Count} enemies";
+    }
+
+    /// <summary>Final Phantasm per zone: gold FATEs and slain enemies, editable to match the Knowledge Crystal.</summary>
+    private static bool DrawGoldCounts(Configuration c, FateEngine e)
     {
         ImGui.Dummy(new Vector2(0, 6));
         Ui.BeginPanel();
-        Ui.CardTitle("Highest-rating FATEs done");
+        Ui.CardTitle("Knowledge Crystal progress");
+        var changed = Flag("Hunt its enemies between FATEs", c.HuntCrystalEnemies, v => c.HuntCrystalEnemies = v,
+                           "Flies round the places they're usually found and slays one of each. FATEs come first.");
         ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + Ui.AvailX());
-        ImGui.TextColored(e.Relic.CrystalReadAt == null ? Ui.Muted : Ui.Good, e.Relic.CrystalReadAt is { } at
-            ? $"Read from your Knowledge Crystal at {at.ToLocalTime():t}."
-            : "Open the crystal and click through its three Field Operations lists: these fill in by themselves. Or set them by hand.");
+        ImGui.TextColored(Ui.Muted, "FATE counts fill in when you open the crystal and click through its three Field Operations lists. " +
+                                    "Enemies are counted as you slay them; tick the ones you'd already done.");
         ImGui.PopTextWrapPos();
         if (Ui.MiniButton("Open Knowledge Crystal") && !Relic.OpenCrystal())
             Plugin.Chat.PrintError("[FateRunner] Can't use the Knowledge Crystal right now — open it from your key items.");
@@ -454,8 +463,22 @@ public sealed class MainWindow : Window
             var have = e.Relic.InZone(RelicStep.FinalPhantasm, z)?.Have ?? 0;
             ImGui.SetNextItemWidth(110);
             if (ImGui.InputInt($"of {Relic.GoldPerZone}  {FateZones.Name(z)}##gold{z}", ref have, 1, 1)) e.Relic.SetGold(z, have);
+            if (e.Relic.ReadAt.TryGetValue(z, out var at))
+            {
+                ImGui.SameLine();
+                ImGui.TextColored(Ui.Good, $"read from crystal {at.ToLocalTime():t}");
+            }
+            var col = ImGui.GetCursorPosX() + Ui.AvailX() / 2;
+            var i = 0;
+            foreach (var enemy in CrystalEnemies.All.Where(x => x.Territory == z))
+            {
+                if (i++ % 2 == 1) ImGui.SameLine(col);
+                var slain = e.Relic.Slain(enemy.NameId);
+                if (ImGui.Checkbox($"{CrystalEnemies.Name(enemy.NameId)}##slain{enemy.NameId}", ref slain)) e.Relic.SetSlain(enemy.NameId, slain);
+            }
         }
         Ui.EndPanel();
+        return changed;
     }
 
     // ---------------- Tab: Which FATEs ----------------

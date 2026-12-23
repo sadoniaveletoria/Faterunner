@@ -19,22 +19,48 @@ public static unsafe class CrystalReader
     private static Regex? goldLine;
     private static string lastLogged = "";
 
-    /// <summary>Gold FATEs per zone as the open window shows them; empty when it's closed or shows something else.</summary>
-    public static Dictionary<uint, int> Read()
+    /// <summary>The zones that share a page of the window.</summary>
+    private static readonly uint[][] Pages = [[1187, 1188, 1189], [1190, 1191], [1192]];
+
+    /// <summary>Only the page being shown: after turning a page, the window still holds the previous one's extra lines.</summary>
+    public static Dictionary<uint, int> OnPage(Dictionary<uint, int> found)
+    {
+        if (found.Count == 0) return found;
+        var page = Pages.First(p => p.Contains(found.Keys.First()));
+        return found.Where(f => page.Contains(f.Key)).ToDictionary(f => f.Key, f => f.Value);
+    }
+
+    private static string lastRaw = "";
+
+    /// <summary>
+    /// Logs everything the window was given, once per change. How it marks a slain enemy isn't known yet; comparing the
+    /// line before and after a kill shows it.
+    /// </summary>
+    private static void LogRaw(AtkUnitBase* addon)
+    {
+        var raw = string.Join(" ", Enumerable.Range(0, addon->AtkValuesCount).Select(i => $"{i}:{addon->AtkValues[i].Type}={addon->AtkValues[i].GetValueAsString()}"));
+        if (raw == lastRaw) return;
+        lastRaw = raw;
+        Plugin.Log.Debug($"Knowledge Crystal raw: {raw}");
+    }
+
+    /// <summary>Gold FATEs per zone as the open window shows them; empty if it shows something else, null when closed.</summary>
+    public static Dictionary<uint, int>? Read()
     {
         var addon = Game.Addon(Window);
-        if (addon == null || !addon->IsReady) return new();
+        if (addon == null || !addon->IsReady) return null;
+        LogRaw(addon);
         goldLine ??= GoldLine();
         var zones = Relic.Zones.Select(z => (z, FateZones.Name(z))).ToArray();
 
         // What the window was given to show (complete), else what's on screen.
         var values = Values(addon);
-        var found = Parse(values, goldLine, zones);
+        var found = OnPage(Parse(values, goldLine, zones));
         var texts = new List<(float Y, string Text)>();
         if (found.Count == 0)
         {
             Texts(&addon->UldManager, texts, 0);
-            found = Parse(texts.OrderBy(t => t.Y).Select(t => t.Text).ToList(), goldLine, zones);
+            found = OnPage(Parse(texts.OrderBy(t => t.Y).Select(t => t.Text).ToList(), goldLine, zones));
         }
 
         // Once per change, so a window that isn't understood can be looked at in /xllog.

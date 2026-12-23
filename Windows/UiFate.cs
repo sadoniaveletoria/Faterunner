@@ -63,6 +63,7 @@ public static partial class Ui
         RunPhase.Travel => ("Travelling", Blue),
         RunPhase.StartNpc => ("Starting FATE", Warn),
         RunPhase.InFate => ("In a FATE", Good),
+        RunPhase.Hunt => ("Hunting", Warn),
         RunPhase.AfterFate => ("Wrapping up", Good),
         RunPhase.Dead => ("Knocked out", Bad),
         RunPhase.Done => ("Done", Good),

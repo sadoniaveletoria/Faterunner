@@ -72,19 +72,28 @@ public sealed unsafe class Relic : IDisposable
 
     private DateTime nextRead = DateTime.MinValue;
 
-    /// <summary>When the counts were last read from the Knowledge Crystal's window (this session).</summary>
-    public DateTime? CrystalReadAt { get; private set; }
+    /// <summary>When each zone's count was last read from the Knowledge Crystal's window (this session).</summary>
+    public Dictionary<uint, DateTime> ReadAt { get; } = new();
+    private readonly Dictionary<uint, int> shown = new(); // what the open window last said per zone
 
-    /// <summary>While the Knowledge Crystal's window is open, take its counts: the game's own numbers win.</summary>
+    /// <summary>
+    /// Takes the Knowledge Crystal's counts when its window opens or changes: the game's own numbers win. A number that
+    /// just stays on screen isn't taken again, so it can't undo a gold FATE counted since.
+    /// </summary>
     private void ReadCrystal(Dalamud.Plugin.Services.IFramework _)
     {
+        try { WatchKill(); }
+        catch (Exception ex) { Plugin.Log.Error(ex, "Watching the crystal's enemies"); watched = 0; }
         if (DateTime.UtcNow < nextRead) return;
         nextRead = DateTime.UtcNow.AddSeconds(0.5);
         try
         {
-            foreach (var (zone, count) in CrystalReader.Read())
+            if (CrystalReader.Read() is not { } page) { shown.Clear(); return; }
+            foreach (var (zone, count) in page)
             {
-                CrystalReadAt = DateTime.UtcNow;
+                if (shown.TryGetValue(zone, out var before) && before == count) continue;
+                shown[zone] = count;
+                ReadAt[zone] = DateTime.UtcNow;
                 if (Gold(zone) != count) SetGold(zone, count);
             }
         }
@@ -163,6 +172,62 @@ public sealed unsafe class Relic : IDisposable
         cfg.Save();
     }
 
+    // ---------------- The crystal's enemies ----------------
+
+    /// <summary>Enemies this run couldn't find.</summary>
+    public HashSet<uint> GaveUp { get; } = new();
+    private ulong watched;
+    private uint watchedName;
+    private bool watchedFought;
+
+    public bool Slain(uint nameId) => cfg.RelicKills.TryGetValue(Plugin.Player.ContentId, out var mine) && mine.Contains(nameId);
+
+    public void SetSlain(uint nameId, bool slain)
+    {
+        var id = Plugin.Player.ContentId;
+        if (id == 0) return;
+        if (!cfg.RelicKills.TryGetValue(id, out var mine)) cfg.RelicKills[id] = mine = new HashSet<uint>();
+        if (slain ? mine.Add(nameId) : mine.Remove(nameId)) cfg.Save();
+    }
+
+    /// <summary>Counts a wanted enemy that dies while you're fighting it, whether FateRunner or you chose it.</summary>
+    private void WatchKill()
+    {
+        // Watched from the moment it's targeted: a single hit can kill it before the game says you're in combat.
+        if (Plugin.Targets.Target is Dalamud.Game.ClientState.Objects.Types.IBattleNpc t && t.CurrentHp > 0 &&
+            CrystalEnemies.Get(t.NameId) is { } e && e.Territory == Plugin.ClientState.TerritoryType)
+        {
+            if (watched != t.GameObjectId) watchedFought = false;
+            watched = t.GameObjectId;
+            watchedName = t.NameId;
+        }
+        if (watched == 0) return;
+        watchedFought |= Plugin.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InCombat];
+        if (Plugin.ObjectTable.SearchById(watched) is not Dalamud.Game.ClientState.Objects.Types.IBattleNpc mob) { watched = 0; return; }
+        if (!mob.IsDead && mob.CurrentHp > 0) return;
+        // Dead, but no fight seen yet: the combat flag may follow a moment later (the body stays a few seconds).
+        if (!watchedFought) return;
+        watched = 0;
+        if (!QuestAccepted || !OnQuestJob || Slain(watchedName)) return;
+        Plugin.Log.Debug($"Crystal enemy slain: {CrystalEnemies.Name(watchedName)} ({watchedName})");
+        SetSlain(watchedName, true);
+    }
+
+    /// <summary>The crystal's enemies still to slay in a zone (none when hunting is off).</summary>
+    public List<CrystalEnemy> EnemiesLeft(uint zone)
+        => !cfg.HuntCrystalEnemies ? new()
+         : CrystalEnemies.All.Where(e => e.Territory == zone && !Slain(e.NameId) && !GaveUp.Contains(e.NameId)).ToList();
+
+    /// <summary>", 3/24 enemies" for Final Phantasm with hunting on.</summary>
+    public string EnemyProgress(RelicStep step)
+    {
+        if (step != RelicStep.FinalPhantasm || !cfg.HuntCrystalEnemies) return "";
+        var all = CrystalEnemies.All.Where(e => cfg.RelicZones.Contains(e.Territory)).ToList();
+        return $", {all.Count(e => Slain(e.NameId))}/{all.Count} enemies";
+    }
+
+    private bool HuntingLeft(RelicStep step, uint zone) => step == RelicStep.FinalPhantasm && EnemiesLeft(zone).Count > 0;
+
     // ---------------- Progress ----------------
 
     public static string StepName(RelicStep step) => step switch
@@ -199,12 +264,12 @@ public sealed unsafe class Relic : IDisposable
         return (have, need);
     }
 
-    public bool Done(RelicStep step) => Total(step) is var (have, need) && have >= need;
+    public bool Done(RelicStep step) => Total(step) is var (have, need) && have >= need && !Zones.Any(z => cfg.RelicZones.Contains(z) && HuntingLeft(step, z));
 
     /// <summary>Ticked zones that still need something and that you can get to.</summary>
     public List<uint> ZonesLeft(RelicStep step, int level)
         => Zones.Where(z => cfg.RelicZones.Contains(z) && FateZones.Attuned(z) && level >= FateZones.MinLevel(z) &&
-                            (InZone(step, z) is not { } p || p.Have < p.Need)).ToList();
+                            (InZone(step, z) is not { } p || p.Have < p.Need || HuntingLeft(step, z))).ToList();
 
     /// <summary>Why this step can't be run now, or null.</summary>
     public string? CantStart(RelicStep step, int level)
@@ -216,7 +281,7 @@ public sealed unsafe class Relic : IDisposable
             if (!OnQuestJob) return $"\"Final Phantasm\" only progresses on the job you accepted it with — switch to {JobName(QuestJob)}.";
         }
         if (!Zones.Any(cfg.RelicZones.Contains)) return "no relic zones ticked — tick some under Zones.";
-        if (Done(step)) return $"{StepName(step)}: the FATE part is already done in the zones you ticked.";
+        if (Done(step)) return $"{StepName(step)}: already done in the zones you ticked.";
         if (ZonesLeft(step, level).Count == 0) return $"none of the ticked zones still needed is open to you (Lv{level} job, aetheryte attuned).";
         return null;
     }

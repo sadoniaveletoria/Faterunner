@@ -58,8 +58,8 @@ back.
   - **Final Phantasm:** 5 FATEs at the highest rating in each zone. Needs the quest, on the job you accepted it with.
     FateRunner counts gold ratings from the game's reward message, also for FATEs you do yourself. To load
     what you did before, open the Knowledge Crystal and click through its three Field Operations lists: FateRunner reads
-    the counts from that window (or set them by hand under Zones). It doesn't do the crystal's enemies
-    or duties, and it doesn't start FATEs already more than half done (too late for a gold rating).
+    the counts from that window (or set them by hand under Zones). Between FATEs it also hunts
+    the crystal's 24 enemies (can be turned off); tick the ones you'd already slain. It doesn't do the duties, and it doesn't start FATEs already more than half done (too late for a gold rating).
   - **Demiatma:** 3 of each zone's demiatma, counted from your bags.
   - **Crystal Paste:** until you hold the number you set.
 
@@ -119,4 +119,5 @@ CraftBuddy uses `StartForGemstones` when a Make needs more Bicolor Gemstones tha
    publishes the release with `latest.zip`. Dalamud picks the update up from `repo.json`.
 
 FateRunner's code is its own. Auto FATE Grind and Autofate were only read for reference on how the game behaves; no
-code from them is used.
+code from them is used. Enemy locations (`Data/CrystalEnemies.cs`) come from
+[FFXIV Teamcraft](https://github.com/ffxiv-teamcraft/ffxiv-teamcraft) (MIT license, © 2017 Flavien Normand).
