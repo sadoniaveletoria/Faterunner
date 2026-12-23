@@ -74,11 +74,11 @@ public sealed unsafe class Relic : IDisposable
 
     /// <summary>When each zone's count was last read from the Knowledge Crystal's window (this session).</summary>
     public Dictionary<uint, DateTime> ReadAt { get; } = new();
-    private readonly Dictionary<uint, int> shown = new(); // what the open window last said per zone
+    private readonly Dictionary<(uint Zone, uint Enemy), int> shown = new(); // what the open window last said (enemy 0 = gold FATEs)
 
     /// <summary>
-    /// Takes the Knowledge Crystal's counts when its window opens or changes: the game's own numbers win. A number that
-    /// just stays on screen isn't taken again, so it can't undo a gold FATE counted since.
+    /// Takes the Knowledge Crystal's progress when its window opens or changes: the game's own numbers win. A number that
+    /// just stays on screen isn't taken again, so it can't undo a gold FATE or a kill counted since.
     /// </summary>
     private void ReadCrystal(Dalamud.Plugin.Services.IFramework _)
     {
@@ -89,12 +89,14 @@ public sealed unsafe class Relic : IDisposable
         try
         {
             if (CrystalReader.Read() is not { } page) { shown.Clear(); return; }
-            foreach (var (zone, count) in page)
+            foreach (var (zone, progress) in page)
             {
-                if (shown.TryGetValue(zone, out var before) && before == count) continue;
-                shown[zone] = count;
-                ReadAt[zone] = DateTime.UtcNow;
-                if (Gold(zone) != count) SetGold(zone, count);
+                if (Changed(zone, 0, progress.Gold) && Gold(zone) != progress.Gold) SetGold(zone, progress.Gold);
+                foreach (var enemy in CrystalEnemies.All.Where(e => e.Territory == zone))
+                {
+                    var slain = progress.Slain.Contains(enemy.NameId);
+                    if (Changed(zone, enemy.NameId, slain ? 1 : 0)) SetSlain(enemy.NameId, slain);
+                }
             }
         }
         catch (Exception ex)
@@ -102,6 +104,14 @@ public sealed unsafe class Relic : IDisposable
             Plugin.Log.Error(ex, "Reading the Knowledge Crystal");
             nextRead = DateTime.UtcNow.AddMinutes(1);
         }
+    }
+
+    private bool Changed(uint zone, uint enemy, int value)
+    {
+        if (shown.TryGetValue((zone, enemy), out var before) && before == value) return false;
+        shown[(zone, enemy)] = value;
+        ReadAt[zone] = DateTime.UtcNow;
+        return true;
     }
 
     /// <summary>Uses the Knowledge Crystal, which opens its window. False if the game won't allow it now.</summary>

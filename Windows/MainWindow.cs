@@ -453,8 +453,8 @@ public sealed class MainWindow : Window
         var changed = Flag("Hunt its enemies between FATEs", c.HuntCrystalEnemies, v => c.HuntCrystalEnemies = v,
                            "Flies round the places they're usually found and slays one of each. FATEs come first.");
         ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + Ui.AvailX());
-        ImGui.TextColored(Ui.Muted, "FATE counts fill in when you open the crystal and click through its three Field Operations lists. " +
-                                    "Enemies are counted as you slay them; tick the ones you'd already done.");
+        ImGui.TextColored(Ui.Muted, "This fills in when you open the crystal and click through its three Field Operations lists. " +
+                                    "After that, gold FATEs and slain enemies are counted as you go.");
         ImGui.PopTextWrapPos();
         if (Ui.MiniButton("Open Knowledge Crystal") && !Relic.OpenCrystal())
             Plugin.Chat.PrintError("[FateRunner] Can't use the Knowledge Crystal right now — open it from your key items.");

@@ -92,6 +92,10 @@ public static unsafe class FateZones
         return names[territory] = n;
     }
 
+    /// <summary>The zone's PlaceName row, or 0.</summary>
+    public static uint PlaceName(uint territory)
+        => Plugin.Data.GetExcelSheet<TerritoryType>().TryGetRow(territory, out var t) ? t.PlaceName.RowId : 0;
+
     /// <summary>The zone's aetheryte crystals (not aethernet shards), lowest id first.</summary>
     private static uint[] AetherytesIn(uint territory)
         => Plugin.Data.GetExcelSheet<Aetheryte>().Where(x => x.IsAetheryte && x.Territory.RowId == territory)

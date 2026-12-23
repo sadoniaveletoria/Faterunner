@@ -59,7 +59,7 @@ back.
     FateRunner counts gold ratings from the game's reward message, also for FATEs you do yourself. To load
     what you did before, open the Knowledge Crystal and click through its three Field Operations lists: FateRunner reads
     the counts from that window (or set them by hand under Zones). Between FATEs it also hunts
-    the crystal's 24 enemies (can be turned off); tick the ones you'd already slain. It doesn't do the duties, and it doesn't start FATEs already more than half done (too late for a gold rating).
+    the crystal's 24 enemies (can be turned off); slain ones are read from the crystal too. It doesn't do the duties, and it doesn't start FATEs already more than half done (too late for a gold rating).
   - **Demiatma:** 3 of each zone's demiatma, counted from your bags.
   - **Crystal Paste:** until you hold the number you set.
 
@@ -108,7 +108,7 @@ CraftBuddy uses `StartForGemstones` when a Make needs more Bicolor Gemstones tha
 | `Core/FateEngine.cs` (hand-in) | Item goes in with `AgentInventoryContext.OpenForItemSlot(KeyItems, slot, 0, Request.Id)`, then `Request` callback 0 = Hand Over. |
 | `Core/Game.cs` | `Talk` is advanced with `ReceiveEvent(MouseClick)`. `SelectYesno`/`SelectString` with callback 0. |
 | `Core/Relic.cs` | `/xllog` shows a `FATE … reward` line whose rating matches the medal on screen (Gold is value 0, so a misread would count every FATE); the quest and its job are recognised; the counts match the Knowledge Crystal. |
-| `Core/CrystalReader.cs` | With the crystal's lists open, `/xllog` shows `Knowledge Crystal: <zone> <count>…`. If it says "no FATE counts found", that line lists what the window holds. |
+| `Core/CrystalReader.cs` | With the crystal's lists open, `/xllog` shows `Knowledge Crystal: <zone> <n> gold, <n> slain…` matching the window. The `raw:` line before it lists everything the window holds. |
 | `Data/FateZones.cs` | Territory ids per expansion; aetheryte = lowest-id aetheryte crystal in the zone. |
 
 ## Releasing a new version
