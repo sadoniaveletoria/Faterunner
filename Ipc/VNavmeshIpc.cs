@@ -21,6 +21,7 @@ public sealed class VNavmeshIpc : IpcBase
     private readonly ICallGateSubscriber<object> stop;
     private readonly ICallGateSubscriber<Vector3, Vector3, bool, Task<List<Vector3>>> pathfind;
     private readonly ICallGateSubscriber<List<Vector3>, bool, object> moveAlong;
+    private readonly ICallGateSubscriber<List<Vector3>> listWaypoints;
     private readonly ICallGateSubscriber<object> cancelPathfinds;
     private readonly ICallGateSubscriber<bool> isRunning;
     private readonly ICallGateSubscriber<bool> pathfindInProgress;
@@ -40,6 +41,7 @@ public sealed class VNavmeshIpc : IpcBase
         moveCloseTo = pi.GetIpcSubscriber<Vector3, bool, float, bool>("vnavmesh.SimpleMove.PathfindAndMoveCloseTo");
         pathfind = pi.GetIpcSubscriber<Vector3, Vector3, bool, Task<List<Vector3>>>("vnavmesh.Nav.Pathfind");
         moveAlong = pi.GetIpcSubscriber<List<Vector3>, bool, object>("vnavmesh.Path.MoveTo");
+        listWaypoints = pi.GetIpcSubscriber<List<Vector3>>("vnavmesh.Path.ListWaypoints");
         stop = pi.GetIpcSubscriber<object>("vnavmesh.Path.Stop");
         cancelPathfinds = pi.GetIpcSubscriber<object>("vnavmesh.Nav.PathfindCancelAll");
         isRunning = pi.GetIpcSubscriber<bool>("vnavmesh.Path.IsRunning");
@@ -67,6 +69,9 @@ public sealed class VNavmeshIpc : IpcBase
 
     /// <summary>Works out a route without touching the one being followed.</summary>
     public Task<List<Vector3>>? Pathfind(Vector3 from, Vector3 to, bool fly) => Safe(() => pathfind.InvokeFunc(from, to, fly), null, "Pathfind");
+
+    /// <summary>What's left of the route being followed.</summary>
+    public List<Vector3> Waypoints => Safe(() => listWaypoints.InvokeFunc(), new List<Vector3>(), "ListWaypoints");
 
     /// <summary>Follows these points, in place of the route being followed.</summary>
     public void MoveAlong(List<Vector3> route, bool fly) => Safe(() => moveAlong.InvokeAction(route, fly), "MoveTo");

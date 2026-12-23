@@ -33,6 +33,7 @@ public sealed unsafe partial class FateEngine
     private ushort leaderFate;                  // the FATE the leader is in (0 = none)
     private ushort leaderRing;                  // the ring they're over, and since when
     private DateTime leaderRingSince, leaderWithUs, leaderMovedAt;
+    private readonly Trail trail = new();       // the way the leader went, while in sight
     private Vector3 leaderAt, followTo = new(float.MaxValue);
     private readonly HashSet<ulong> waitedOut = new(); // members we stopped waiting for, until they're back with us
     private DateTime partyWaitSince = DateTime.MinValue;
@@ -49,6 +50,7 @@ public sealed unsafe partial class FateEngine
 
     private void ResetParty()
     {
+        trail.Clear();
         leaderFate = leaderRing = 0;
         leaderMovedAt = leaderWithUs = DateTime.UtcNow;
         followTo = new Vector3(float.MaxValue);
@@ -92,6 +94,8 @@ public sealed unsafe partial class FateEngine
         lastLeader = leader;
         lastLeaderAt = now;
         if (Vector3.Distance(leader.Position, leaderAt) > 2f) { leaderAt = leader.Position; leaderMovedAt = now; }
+
+        if (leader.Object != null && leader.Zone == (uint)Plugin.ClientState.TerritoryType) trail.Add(leader.Position); else trail.Clear();
 
         // The ring the leader stands in. Flying over one doesn't count: they're off the mount in a FATE they do, or, too
         // far away to see that, they've been there for a few seconds.
@@ -182,6 +186,12 @@ public sealed unsafe partial class FateEngine
             if (mover.MountUp()) { Status = $"Mounting up with {lead.Name}"; return; }
             var ahead = Vector3.Distance(me.Position, lead.Position);
             if (ahead > 8f && mover.TakeOff()) { Status = $"Taking off after {lead.Name}"; return; }
+            if (lead.Mounted && mover.FlyTrail(trail, lead.Position))
+            {
+                followTo = lead.Position;
+                Status = $"Following {lead.Name} ({ahead:0}y)";
+                return;
+            }
             if (!nav.IsBusy && off > 10f) followTo = lead.Position;
         }
         if (off > (Flat(me.Position, lead.Position) > 80f ? 40f : 25f) || still && off > 4f) followTo = lead.Position;

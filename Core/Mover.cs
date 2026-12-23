@@ -53,6 +53,7 @@ public sealed class Mover
         landAttempt = 0;
         leavingSpot = false;
         nextRoute = null;
+        onTrail = false;
     }
 
     public void Stop() { nav.Stop(); Reset(); }
@@ -64,6 +65,7 @@ public sealed class Mover
     public bool Step(Vector3 dest, float range, bool dismount = true, float mountAbove = 30f)
     {
         TrackTerritory();
+        onTrail = false;
         var me = Plugin.ObjectTable.LocalPlayer;
         if (me == null || !CanActNow()) return false;
         if (!nav.IsReady) { Status = $"Waiting for vnavmesh ({nav.BuildProgress:P0})"; return false; }
@@ -174,6 +176,31 @@ public sealed class Mover
         }
         Status = nav.IsPathfinding ? "Finding a path" : $"{(Airborne ? "Flying" : Mounted ? "Riding" : "Running")} ({dist:0}y)";
         return false;
+    }
+
+    private bool onTrail; // the route being flown is the leader's trail
+
+    /// <summary>
+    /// Flies after someone along their own trail. False if that isn't possible (not in the air, or too far from it).
+    /// </summary>
+    public bool FlyTrail(Trail trail, Vector3 leader)
+    {
+        if (!Airborne || !CanActNow() || !nav.IsReady || Plugin.ObjectTable.LocalPlayer is not { } me) return false;
+        if (onTrail && nav.IsMoving)
+        {
+            if (trail.Extend(nav.Waypoints, leader) is { } longer) nav.MoveAlong(longer, true);
+            return true;
+        }
+        // Caught up: let them get a little ahead before setting off again, rather than stopping and starting.
+        if (Vector3.Distance(me.Position, leader) < Trail.Gap * 2.5f) return true;
+        if (trail.Join(me.Position, leader) is not { } route) return false;
+        if (route.Count == 0) return true;
+        Reset();
+        nav.PrepareMove();
+        nav.MoveAlong(route, true);
+        onTrail = true;
+        Plugin.Log.Debug($"Flying the leader's trail ({route.Count} points)");
+        return true;
     }
 
     /// <summary>Gets on the mount, however near the destination. True while that's still to happen.</summary>
