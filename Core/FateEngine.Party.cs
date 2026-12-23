@@ -34,7 +34,9 @@ public sealed unsafe partial class FateEngine
     private Vector3 leaderAt, followTo = new(float.MaxValue);
     private readonly HashSet<ulong> waitedOut = new(); // members we stopped waiting for, until they're back with us
     private DateTime partyWaitSince = DateTime.MinValue;
-    private string partyRole = "";
+    private string partyRole = "", leaderLog = "", waitLog = "";
+    private Member? lastLeader;                 // the party list can be empty for a moment (zoning): keep them a little
+    private DateTime lastLeaderAt = DateTime.MinValue;
 
     /// <summary>Doing what the party leader does instead of choosing for ourselves.</summary>
     public bool Following => leader != null;
@@ -50,8 +52,16 @@ public sealed unsafe partial class FateEngine
         followTo = new Vector3(float.MaxValue);
         waitedOut.Clear();
         partyWaitSince = DateTime.MinValue;
-        partyRole = "";
+        partyRole = leaderLog = waitLog = "";
     }
+
+    /// <summary>Why staying together can't work here, or null.</summary>
+    private string? PartyProblem(string? requester)
+        => cfg.StayWithLeader && requester == null && Plugin.Party.Length < 2 &&
+           Plugin.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.ParticipatingInCrossWorldPartyOrAlliance]
+            ? "\"Stay with the party leader\" can't work in a cross-world party: the game doesn't say where its members are. " +
+              "Get on the same world and make a new party there, or turn the setting off (Travel & combat)."
+            : null;
 
     /// <summary>Reads the party list: who leads, where everyone is, and which FATE the leader is in.</summary>
     private void UpdateParty(string? requester)
@@ -59,7 +69,12 @@ public sealed unsafe partial class FateEngine
         leader = null;
         followers = new();
         var list = Plugin.Party;
-        if (!cfg.StayWithLeader || requester != null || list.Length < 2 || list.PartyLeaderIndex >= list.Length) return;
+        if (!cfg.StayWithLeader || requester != null) { lastLeader = null; return; }
+        if (list.Length < 2 || list.PartyLeaderIndex >= list.Length)
+        {
+            if (lastLeader != null && DateTime.UtcNow - lastLeaderAt < TimeSpan.FromSeconds(15)) { leader = lastLeader with { Object = null }; leaderWithUs = DateTime.UtcNow; }
+            return;
+        }
         var mine = Plugin.Player.ContentId;
         for (var i = 0; i < list.Length; i++)
         {
@@ -68,10 +83,12 @@ public sealed unsafe partial class FateEngine
             var m = new Member((ulong)p.ContentId, p.Name.TextValue, p.Territory.RowId, o?.Position ?? p.Position, p.CurrentHP > 0, o);
             if (i == list.PartyLeaderIndex) leader = m; else followers.Add(m);
         }
-        if (leader == null) return; // we lead
+        if (leader == null) { lastLeader = null; return; } // we lead
         followers.Clear();
 
         var now = DateTime.UtcNow;
+        lastLeader = leader;
+        lastLeaderAt = now;
         if (Vector3.Distance(leader.Position, leaderAt) > 2f) { leaderAt = leader.Position; leaderMovedAt = now; }
 
         // The ring the leader stands in. Flying over one doesn't count: they're off the mount in a FATE they do, or, too
@@ -84,7 +101,23 @@ public sealed unsafe partial class FateEngine
         leaderFate = id != 0 && (leader.Object != null || now - leaderRingSince > TimeSpan.FromSeconds(4)) ? id : (ushort)0;
         // Knocked out isn't leaving.
         if (leaderFate == currentId || !leader.Alive) leaderWithUs = now;
+        LogLeader();
     }
+
+    /// <summary>Logs where the leader is, when it changes; while they're out of sight also every 100y, to see that it keeps up.</summary>
+    private void LogLeader()
+    {
+        var l = leader!;
+        var line = $"zone {l.Zone}, {(l.Object != null ? "in sight" : $"out of sight near {MathF.Round(l.Position.X / 100) * 100:0}, {MathF.Round(l.Position.Z / 100) * 100:0}")}, " +
+                   $"FATE {leaderFate}{(l.Alive ? "" : ", knocked out")}";
+        if (line == leaderLog) return;
+        leaderLog = line;
+        Plugin.Log.Debug($"Party leader: {line}");
+    }
+
+    /// <summary>The leader's FATE, if it's one we'd join (not one you skipped or that we couldn't reach).</summary>
+    private FateInfo? LeaderFate()
+        => leaderFate != 0 && !blacklist.ContainsKey(leaderFate) && Fates.Get(leaderFate) is { Running: true } f ? f : null;
 
     private void AnnounceParty()
     {
@@ -114,7 +147,7 @@ public sealed unsafe partial class FateEngine
     {
         var lead = leader!;
         emptySince = DateTime.MinValue;
-        if (leaderFate != 0 && !blacklist.ContainsKey(leaderFate) && Fates.Get(leaderFate) is { Running: true } fate)
+        if (LeaderFate() is { } fate)
         {
             StopFighting();
             GoTo(fate);
@@ -166,6 +199,9 @@ public sealed unsafe partial class FateEngine
             if (waitedOut.Contains(m.Id) || leaving && m.Zone != here) continue;
             late.Add(m);
         }
+        var log = late.Count == 0 ? "" : string.Join("; ", late.Select(m => $"member {followers.IndexOf(m) + 1}: " +
+            (m.Zone != here ? $"in zone {m.Zone}" : !m.Alive ? "knocked out" : m.InCombat ? "fighting" : "too far")));
+        if (log != waitLog) { waitLog = log; Plugin.Log.Debug(log == "" ? "Party: everyone's here" : $"Party: waiting for {log}"); }
         if (late.Count == 0) { partyWaitSince = DateTime.MinValue; return false; }
         var now = DateTime.UtcNow;
         if (partyWaitSince == DateTime.MinValue) partyWaitSince = now;

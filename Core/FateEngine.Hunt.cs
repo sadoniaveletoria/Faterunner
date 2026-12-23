@@ -84,7 +84,7 @@ public sealed unsafe partial class FateEngine
         {
             huntMob = 0;
             if (inCombat && !Mover.Airborne && FightAttackers(me)) return;
-            mob = Following && leaderFate != 0 ? null : NearestWanted(me, wanted, CloseBy);
+            mob = Following && LeaderFate() != null ? null : NearestWanted(me, wanted, CloseBy);
             if (mob == null && Following)
             {
                 StopFighting();

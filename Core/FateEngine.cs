@@ -95,6 +95,7 @@ public sealed unsafe partial class FateEngine : IDisposable
         if (Plugin.ObjectTable.LocalPlayer == null) return "not logged in.";
         if (!nav.IsAvailable) return "vnavmesh isn't loaded — it's needed to move around.";
         if (cfg.UseWrath && !wrath.IsAvailable) return "Wrath Combo isn't loaded — it does the fighting (or untick \"Use Wrath Combo\").";
+        if (PartyProblem(requester) is { } partyWhy) return partyWhy;
         UpdateParty(requester);
         var forGems = goal is RunGoal.Gemstones or RunGoal.Endless;
         var auto = requester != null || cfg.AutoPickGemZones;
@@ -150,6 +151,7 @@ public sealed unsafe partial class FateEngine : IDisposable
             RunGoal.Relic => $"relic FATEs for {Relic.StepName(RelicStep)} ({RelicProgress}).",
             _ => "farming FATEs until stopped.",
         });
+        if (cfg.StayWithLeader && requester == null && !Following && !Leading) Plugin.Chat.Print("[FateRunner] \"Stay with the party leader\" is on, but you're not in a party — running on your own.");
         Enter(RunPhase.ToZone, "Heading to a FATE zone");
         return null;
     }
