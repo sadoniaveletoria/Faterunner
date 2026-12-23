@@ -47,11 +47,16 @@ public sealed unsafe partial class FateEngine
          : Plugin.ObjectTable.OfType<IBattleNpc>().Where(o => Huntable(o, wanted) && Vector3.Distance(o.Position, me.Position) <= within)
                  .OrderBy(o => Vector3.Distance(o.Position, me.Position)).FirstOrDefault();
 
+    /// <summary>A wanted enemy worth stopping for: close by, or when following, right by the leader while they aren't busy.</summary>
+    private IBattleNpc? WantedHere(IBattleChara me, List<CrystalEnemy> wanted)
+        => !Following ? NearestWanted(me, wanted, CloseBy)
+         : LeaderIsFree && NearestWanted(me, wanted, CloseBy) is { } mob && Vector3.Distance(mob.Position, leader!.Position) <= ByLeader ? mob : null;
+
     /// <summary>Starts hunting if there's something to hunt here, or only if it's <paramref name="closeBy"/>.</summary>
     private bool TryHunt(IBattleChara me, bool closeBy = false)
     {
         var wanted = HuntList();
-        if (wanted.Count == 0 || closeBy && NearestWanted(me, wanted, CloseBy) == null) return false;
+        if (wanted.Count == 0 || closeBy && WantedHere(me, wanted) == null) return false;
         Current = null;
         currentId = 0;
         huntMob = 0;
@@ -73,6 +78,15 @@ public sealed unsafe partial class FateEngine
             return;
         }
 
+        // Following: leave it when the leader fights, joins a FATE or sets off, unless we're already fighting it.
+        if (Following && !inCombat && !LeaderIsFree)
+        {
+            StopFighting();
+            mover.Stop();
+            Enter(RunPhase.Choosing, "Back to the party leader");
+            return;
+        }
+
         // The enemy being fought, else the nearest wanted one in sight.
         var mob = huntMob != 0 ? ByObjectId(huntMob) as IBattleNpc : null;
         if (mob != null && (!Huntable(mob, wanted) || now - huntMobSince > TimeSpan.FromSeconds(90)))
@@ -84,7 +98,7 @@ public sealed unsafe partial class FateEngine
         {
             huntMob = 0;
             if (inCombat && !Mover.Airborne && FightAttackers(me)) return;
-            mob = Following && LeaderFate() != null ? null : NearestWanted(me, wanted, CloseBy);
+            mob = WantedHere(me, wanted);
             if (mob == null && Following)
             {
                 StopFighting();

@@ -148,7 +148,13 @@ public sealed unsafe partial class FateEngine
     /// <summary>The leader went off without us (and not because they were knocked out).</summary>
     private bool LeaderLeft(double seconds) => Following && DateTime.UtcNow - leaderWithUs > TimeSpan.FromSeconds(seconds);
 
-    /// <summary>In the leader's zone: their FATE first, then a crystal enemy right here, then what they fight, else stay close.</summary>
+    /// <summary>How near the leader a crystal enemy must be for us to go for it ourselves.</summary>
+    private const float ByLeader = 30f;
+
+    /// <summary>The leader is in sight on foot, with no fight or FATE going: time for an enemy of our own right there.</summary>
+    private bool LeaderIsFree => leader is { Object: not null, InCombat: false, SettingOff: false } && LeaderFate() == null;
+
+    /// <summary>In the leader's zone: their FATE first, then what they fight, then a crystal enemy right by them, else stay close.</summary>
     private void TickFollow(IBattleChara me)
     {
         var lead = leader!;
@@ -159,8 +165,6 @@ public sealed unsafe partial class FateEngine
             GoTo(fate);
             return;
         }
-        if (Plugin.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InCombat] && !Mover.Airborne && FightAttackers(me)) return;
-        if (TryHunt(me, closeBy: true)) return;
         if (lead.InCombat && lead.Object!.TargetObject is IBattleNpc mob && !mob.IsDead && mob.CurrentHp > 0 && mob.IsTargetable && FateIdOf(mob) == 0 && IsEnemy(mob))
         {
             if (Mover.Mounted || Mover.Airborne || Vector3.Distance(me.Position, mob.Position) > 25f)
@@ -174,6 +178,8 @@ public sealed unsafe partial class FateEngine
             Status = $"Helping {lead.Name} with {mob.Name.TextValue}";
             return;
         }
+        if (Plugin.Condition[Dalamud.Game.ClientState.Conditions.ConditionFlag.InCombat] && !Mover.Airborne && FightAttackers(me)) return;
+        if (TryHunt(me, closeBy: true)) return;
         StopFighting();
 
         // Stay close, without a new route for every step they take, and without landing while they're still under way.
