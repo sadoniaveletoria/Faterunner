@@ -48,7 +48,7 @@ public sealed unsafe class Relic : IDisposable
     private readonly Configuration cfg;
     private readonly Hook<FateManager.Delegates.HandleFateRewardPacket>? rewardHook;
 
-    /// <summary>Ratings can be read (if not, gold FATEs have to be counted by hand).</summary>
+    /// <summary>Ratings can be read (if not, gold FATEs only count once the crystal is opened).</summary>
     public bool RatingsWork => rewardHook is { IsEnabled: true };
 
     public Relic(Configuration cfg)
@@ -72,8 +72,6 @@ public sealed unsafe class Relic : IDisposable
 
     private DateTime nextRead = DateTime.MinValue;
 
-    /// <summary>When each zone's count was last read from the Knowledge Crystal's window (this session).</summary>
-    public Dictionary<uint, DateTime> ReadAt { get; } = new();
     private readonly Dictionary<(uint Zone, uint Enemy), int> shown = new(); // what the open window last said (enemy 0 = gold FATEs)
 
     /// <summary>
@@ -110,7 +108,6 @@ public sealed unsafe class Relic : IDisposable
     {
         if (shown.TryGetValue((zone, enemy), out var before) && before == value) return false;
         shown[(zone, enemy)] = value;
-        ReadAt[zone] = DateTime.UtcNow;
         return true;
     }
 
@@ -173,7 +170,7 @@ public sealed unsafe class Relic : IDisposable
     private int Gold(uint zone)
         => cfg.RelicGold.TryGetValue(Plugin.Player.ContentId, out var mine) ? mine.GetValueOrDefault(zone) : 0;
 
-    public void SetGold(uint zone, int count)
+    private void SetGold(uint zone, int count)
     {
         var id = Plugin.Player.ContentId;
         if (id == 0) return;
@@ -192,7 +189,7 @@ public sealed unsafe class Relic : IDisposable
 
     public bool Slain(uint nameId) => cfg.RelicKills.TryGetValue(Plugin.Player.ContentId, out var mine) && mine.Contains(nameId);
 
-    public void SetSlain(uint nameId, bool slain)
+    private void SetSlain(uint nameId, bool slain)
     {
         var id = Plugin.Player.ContentId;
         if (id == 0) return;

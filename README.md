@@ -58,7 +58,7 @@ back.
   - **Final Phantasm:** 5 FATEs at the highest rating in each zone. Needs the quest, on the job you accepted it with.
     FateRunner counts gold ratings from the game's reward message, also for FATEs you do yourself. To load
     what you did before, open the Knowledge Crystal and click through its three Field Operations lists: FateRunner reads
-    the counts from that window (or set them by hand under Zones). Between FATEs it also hunts
+    the counts from that window. Between FATEs it also hunts
     the crystal's 24 enemies (can be turned off); slain ones are read from the crystal too. It doesn't do the duties, and it doesn't start FATEs already more than half done (too late for a gold rating).
   - **Demiatma:** 3 of each zone's demiatma, counted from your bags.
   - **Crystal Paste:** until you hold the number you set.

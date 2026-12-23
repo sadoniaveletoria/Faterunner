@@ -285,7 +285,7 @@ public sealed class MainWindow : Window
                     if (!Relic.QuestAccepted) ImGui.TextColored(Ui.Warn, "You don't have the quest \"Final Phantasm\" right now.");
                     else if (!Relic.OnQuestJob) ImGui.TextColored(Ui.Warn, $"Switch to {Relic.JobName(Relic.QuestJob)}: only the job you accepted the quest with makes progress.");
                 }
-                if (!e.Relic.RatingsWork) ImGui.TextColored(Ui.Bad, "FATE ratings can't be read (see /xllog), so gold FATEs won't be counted for you.");
+                if (!e.Relic.RatingsWork) ImGui.TextColored(Ui.Bad, "FATE ratings can't be read (see /xllog), so open the Knowledge Crystal after a gold FATE to update the count.");
                 break;
             case RelicStep.Demiatma:
                 ImGui.TextColored(Ui.Muted, $"{Relic.DemiatmaPerZone} demiatma from each Dawntrail zone. They're random drops, so this can take a lot of FATEs.");
@@ -409,7 +409,7 @@ public sealed class MainWindow : Window
             }
         }
 
-        if (relic && c.RelicStep == RelicStep.FinalPhantasm) changed |= DrawGoldCounts(c, e);
+        if (relic && c.RelicStep == RelicStep.FinalPhantasm) changed |= DrawCrystal(c, e);
 
         ImGui.Dummy(new Vector2(0, 6));
         Ui.BeginPanel();
@@ -445,8 +445,8 @@ public sealed class MainWindow : Window
         return $" · {here.Count(x => e.Relic.Slain(x.NameId))}/{here.Count} enemies";
     }
 
-    /// <summary>Final Phantasm per zone: gold FATEs and slain enemies, editable to match the Knowledge Crystal.</summary>
-    private static bool DrawGoldCounts(Configuration c, FateEngine e)
+    /// <summary>Final Phantasm: what each zone still needs, as the Knowledge Crystal has it.</summary>
+    private static bool DrawCrystal(Configuration c, FateEngine e)
     {
         ImGui.Dummy(new Vector2(0, 6));
         Ui.BeginPanel();
@@ -455,28 +455,16 @@ public sealed class MainWindow : Window
                            "Flies round the places they're usually found and slays one of each. FATEs come first, unless an enemy it needs is already close by.");
         ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + Ui.AvailX());
         ImGui.TextColored(Ui.Muted, "This fills in when you open the crystal and click through its three Field Operations lists. " +
-                                    "After that, gold FATEs and slain enemies are counted as you go.");
+                                    "After that it keeps up by itself; open the crystal again if it ever looks wrong.");
         ImGui.PopTextWrapPos();
         if (Ui.MiniButton("Open Knowledge Crystal") && !Relic.OpenCrystal())
             Plugin.Chat.PrintError("[FateRunner] Can't use the Knowledge Crystal right now — open it from your key items.");
         foreach (var z in Relic.Zones)
         {
-            var have = e.Relic.InZone(RelicStep.FinalPhantasm, z)?.Have ?? 0;
-            ImGui.SetNextItemWidth(110);
-            if (ImGui.InputInt($"of {Relic.GoldPerZone}  {FateZones.Name(z)}##gold{z}", ref have, 1, 1)) e.Relic.SetGold(z, have);
-            if (e.Relic.ReadAt.TryGetValue(z, out var at))
-            {
-                ImGui.SameLine();
-                ImGui.TextColored(Ui.Good, $"read from crystal {at.ToLocalTime():t}");
-            }
-            var col = ImGui.GetCursorPosX() + Ui.AvailX() / 2;
-            var i = 0;
-            foreach (var enemy in CrystalEnemies.All.Where(x => x.Territory == z))
-            {
-                if (i++ % 2 == 1) ImGui.SameLine(col);
-                var slain = e.Relic.Slain(enemy.NameId);
-                if (ImGui.Checkbox($"{CrystalEnemies.Name(enemy.NameId)}##slain{enemy.NameId}", ref slain)) e.Relic.SetSlain(enemy.NameId, slain);
-            }
+            var gold = e.Relic.InZone(RelicStep.FinalPhantasm, z)?.Have ?? 0;
+            var left = c.HuntCrystalEnemies ? CrystalEnemies.All.Where(x => x.Territory == z && !e.Relic.Slain(x.NameId)).Select(x => CrystalEnemies.Name(x.NameId)).ToList() : new();
+            if (gold >= Relic.GoldPerZone && left.Count == 0) { Ui.Note($"{FateZones.Name(z)}: done", Ui.Good); continue; }
+            Ui.Note($"{FateZones.Name(z)}: {gold}/{Relic.GoldPerZone} gold FATEs" + (left.Count > 0 ? $" · to slay: {string.Join(", ", left)}" : ""), Ui.Muted);
         }
         Ui.EndPanel();
         return changed;
