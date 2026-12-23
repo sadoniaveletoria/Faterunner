@@ -67,6 +67,11 @@ back.
 picks the zones (leveling, "Pick gemstone zones for me"), the ones you turn off are left out of its picks; runs another
 plugin starts still use them all.
 
+**In a party:** with **Stay with the party leader** (Travel & combat) on and running for everyone, the leader's
+FateRunner picks the zones, FATEs and enemies, and waits up to a minute for the others. Everyone else's goes to the
+leader's zone, joins the FATE they're in and helps with what they fight. It works from the game's party list; nothing is
+sent between you, so it goes by the leader's relic progress. On a relic run, followers keep going until you press Stop.
+
 **Group bosses** (Which FATEs → Group bosses, on by default): each expansion's world bosses (Odin, Behemoth,
 Formidable, Chi…) and other known big ones are skipped by name without flying there. Any other boss with far more HP
 than you (40× your synced HP) is left as soon as it appears and remembered. Press **Too big — never again** on the

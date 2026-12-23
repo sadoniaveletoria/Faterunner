@@ -96,6 +96,10 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>When you die and nobody raises you within this time, return to the home point and carry on.</summary>
     public int ReturnAfterDeathSeconds { get; set; } = 20;
 
+    // ---- Party ----
+    /// <summary>In a party: do what the party leader does, or (as the leader) wait for the others.</summary>
+    public bool StayWithLeader { get; set; }
+
     // ---- Chocobo companion ----
     /// <summary>Keep your chocobo out with Gysahl Greens while running.</summary>
     public bool AutoChocobo { get; set; } = true;

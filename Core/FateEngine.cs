@@ -95,16 +95,18 @@ public sealed unsafe partial class FateEngine : IDisposable
         if (Plugin.ObjectTable.LocalPlayer == null) return "not logged in.";
         if (!nav.IsAvailable) return "vnavmesh isn't loaded — it's needed to move around.";
         if (cfg.UseWrath && !wrath.IsAvailable) return "Wrath Combo isn't loaded — it does the fighting (or untick \"Use Wrath Combo\").";
+        UpdateParty(requester);
         var forGems = goal is RunGoal.Gemstones or RunGoal.Endless;
         var auto = requester != null || cfg.AutoPickGemZones;
-        if (goal == RunGoal.Leveling && LevelZones().Count == 0)
+        // Following the party leader, the zones are theirs and it doesn't matter whether our own relic step needs any.
+        if (!Following && goal == RunGoal.Leveling && LevelZones().Count == 0)
             return $"no zone with FATEs for Lv{Game.JobLevel} that you've attuned to an aetheryte in (and haven't turned off under Zones).";
-        if (goal == RunGoal.Relic && Relic.CantStart(cfg.RelicStep, Game.JobLevel) is { } relicWhy) return relicWhy;
-        if (forGems && auto && GemZones(auto, requester != null).Count == 0)
+        if (!Following && goal == RunGoal.Relic && Relic.CantStart(cfg.RelicStep, Game.JobLevel) is { } relicWhy) return relicWhy;
+        if (!Following && forGems && auto && GemZones(auto, requester != null).Count == 0)
             return Game.JobLevel < 70
                 ? $"your job is Lv{Game.JobLevel} — gemstone FATEs start at Lv70 (Shadowbringers). Switch to a Lv70+ combat job."
                 : "you haven't attuned to an aetheryte in any Shadowbringers, Endwalker or Dawntrail zone your level allows (or you turned them all off under Zones).";
-        if (forGems && GemZones(auto, requester != null).Count == 0)
+        if (!Following && forGems && GemZones(auto, requester != null).Count == 0)
         {
             var level = Game.JobLevel;
             var ticked = FateZones.All.Where(z => cfg.Zones.Contains(z)).ToList();
@@ -130,6 +132,7 @@ public sealed unsafe partial class FateEngine : IDisposable
         badZones.Clear();
         chocobo.Reset();
         ResetHunt();
+        ResetParty();
         Current = null;
         currentId = 0;
         wrathTries = 0;
@@ -255,7 +258,9 @@ public sealed unsafe partial class FateEngine : IDisposable
 
         KeepWrath(me);
         if (!Running) return;
-        if (Goal == RunGoal.Relic && RelicStep == RelicStep.FinalPhantasm && !Relic.OnQuestJob)
+        UpdateParty(Requester);
+        AnnounceParty();
+        if (!Following && Goal == RunGoal.Relic && RelicStep == RelicStep.FinalPhantasm && !Relic.OnQuestJob)
         {
             Finish(RunPhase.Failed, $"Final Phantasm only progresses on {Relic.JobName(Relic.QuestJob)}");
             return;
@@ -282,7 +287,7 @@ public sealed unsafe partial class FateEngine : IDisposable
                 Status = "FATE done — collecting the reward";
                 if (InPhase < TimeSpan.FromSeconds(4)) break;
                 // Leveling: levelled into a better zone? Move up.
-                if (Goal == RunGoal.Leveling && LevelZones() is { Count: > 0 } best &&
+                if (!Following && Goal == RunGoal.Leveling && LevelZones() is { Count: > 0 } best &&
                     best[0] != TargetZone && FateZones.MinLevel(best[0]) > FateZones.MinLevel(TargetZone))
                 {
                     TargetZone = best[0];
@@ -299,7 +304,8 @@ public sealed unsafe partial class FateEngine : IDisposable
     {
         if (Goal == RunGoal.Leveling) return Game.JobLevel >= Target ? $"Reached Lv{Game.JobLevel}" : null;
         // The gemstone cap doesn't stop a relic run: its progress still counts when the gemstones don't.
-        if (Goal == RunGoal.Relic) return Relic.Done(RelicStep) ? $"{Relic.StepName(RelicStep)}: done ({RelicProgress})" : null;
+        // A follower stays with the leader even when its own relic step is done.
+        if (Goal == RunGoal.Relic) return !Following && Relic.Done(RelicStep) ? $"{Relic.StepName(RelicStep)}: done ({RelicProgress})" : null;
         var gems = Game.Gemstones;
         if (Goal == RunGoal.Gemstones && gems >= Target) return $"Reached {gems:N0} Bicolor Gemstones";
         if (cfg.StopNearCap && gems >= Game.GemstoneCap - cfg.CapMargin) return $"Bicolor Gemstones at {gems:N0}/1,500 — stopping before the cap";
@@ -311,7 +317,7 @@ public sealed unsafe partial class FateEngine : IDisposable
     /// <summary>Where to farm: leveling picks zones by your level, a relic step by what it still needs, and the
     /// gemstone goals use the zones you ticked (or all of them).</summary>
     private List<uint> UsableZones()
-        => (Goal switch
+        => (Following ? LeaderZones() : Goal switch
         {
             RunGoal.Leveling => LevelZones(),
             RunGoal.Relic => Relic.ZonesLeft(RelicStep, Game.JobLevel),
@@ -336,6 +342,7 @@ public sealed unsafe partial class FateEngine : IDisposable
     {
         var here = (uint)Plugin.ClientState.TerritoryType;
         var zones = UsableZones();
+        if (Following && zones.Count == 0) { StopFighting(); Status = WaitingForLeader(); return; }
         if (zones.Count == 0) { Finish(RunPhase.Failed, "No zone left to farm"); return; }
         if (TargetZone == 0 || !zones.Contains(TargetZone)) TargetZone = zones.Contains(here) ? here : zones[0];
         if (here == TargetZone)
@@ -357,6 +364,7 @@ public sealed unsafe partial class FateEngine : IDisposable
             teleportTries = 0;
             return;
         }
+        if (teleportTries == 0 && FateZones.Get(here) != null && WaitForParty(Plugin.ObjectTable.LocalPlayer!, leaving: true)) return;
         if (Mover.Mounted) { mover.GeneralAction(23, 1.5); return; }
         teleportTries++;
         phaseSince = DateTime.UtcNow;
@@ -473,9 +481,11 @@ public sealed unsafe partial class FateEngine : IDisposable
     private void TickChoosing(IBattleChara me)
     {
         if ((uint)Plugin.ClientState.TerritoryType != TargetZone || !UsableZones().Contains(TargetZone)) { Enter(RunPhase.ToZone, "Back to a FATE zone"); return; }
+        if (Following) { TickFollow(me); return; }
         if (Plugin.Condition[ConditionFlag.InCombat] && FightAttackers(me)) return;
         StopFighting();
         if (TryHunt(me, closeBy: true)) return; // one of the crystal's enemies is right here
+        if (WaitForParty(me, leaving: false)) return;
         var pick = WantsFates ? Candidates(me).FirstOrDefault() : null;
         if (pick == null)
         {
@@ -487,6 +497,12 @@ public sealed unsafe partial class FateEngine : IDisposable
             return;
         }
         emptySince = DateTime.MinValue;
+        GoTo(pick);
+    }
+
+    private void GoTo(FateInfo pick)
+    {
+        leaderWithUs = DateTime.UtcNow;
         currentId = pick.Id;
         Current = pick;
         npcTries = 0;
@@ -511,6 +527,7 @@ public sealed unsafe partial class FateEngine : IDisposable
             return;
         }
         Current = f;
+        if (LeaderLeft(8)) { Enter(RunPhase.Choosing, "The party leader left that FATE"); return; }
         if (Plugin.Condition[ConditionFlag.InCombat] && !Mover.Airborne && FightAttackers(me)) return;
         StopFighting();
 
@@ -574,6 +591,7 @@ public sealed unsafe partial class FateEngine : IDisposable
             return;
         }
         Current = f;
+        if (LeaderLeft(20)) { StopFighting(); Enter(RunPhase.Choosing, "The party leader left the FATE"); return; }
 
         // Off the mount, and level-synced, once inside.
         if (Mover.Mounted || Mover.Airborne)
@@ -613,7 +631,8 @@ public sealed unsafe partial class FateEngine : IDisposable
 
         // A boss too big to solo: leave and remember it. Checked every second through the whole FATE (bosses often
         // appear after their adds), on any fighting FATE. No setting — it only catches the truly huge ones.
-        if (cfg.SkipGroupBosses && f.Kind is not (FateKind.HandIn or FateKind.Escort) &&
+        // (Following, the leader decides.)
+        if (!Following && cfg.SkipGroupBosses && f.Kind is not (FateKind.HandIn or FateKind.Escort) &&
             DateTime.UtcNow - lastGroupBossCheck > TimeSpan.FromSeconds(1))
         {
             lastGroupBossCheck = DateTime.UtcNow;

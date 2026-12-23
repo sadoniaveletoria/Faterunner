@@ -160,6 +160,7 @@ public sealed class MainWindow : Window
         var extras = new List<string>();
         if (c.UseWrath && p.Wrath.IsAvailable) extras.Add("Wrath on");
         if (c.UseBossModAi && e.BossModLoaded) extras.Add($"{e.BossModName} AI on");
+        if (e.PartyNote != "") extras.Add(e.PartyNote);
         if (e.Requester != null) extras.Add($"for {e.Requester}");
         return extras.Count == 0 ? e.Status : $"{e.Status} · {string.Join(" · ", extras)}";
     }
@@ -589,6 +590,15 @@ public sealed class MainWindow : Window
     {
         var changed = false;
         ImGui.Dummy(new Vector2(0, 2));
+        Ui.BeginPanel();
+        Ui.CardTitle("Party");
+        changed |= Flag("Stay with the party leader", c.StayWithLeader, v => c.StayWithLeader = v,
+                        "Turn this on and press Start on both sides. The leader's FateRunner picks the zones, FATEs and enemies and waits up to a minute for the others; everyone else's does the same content.");
+        if (c.StayWithLeader)
+            Ui.Note(Plugin.Party.Length < 2 ? "Not in a party right now." : "It goes by the leader's relic progress. To catch up on yours, become the party leader.", Ui.Muted);
+        Ui.EndPanel();
+
+        ImGui.Dummy(new Vector2(0, 4));
         Ui.BeginPanel();
         Ui.CardTitle("Getting there");
         var col = ImGui.GetCursorPosX() + Ui.AvailX() / 2;

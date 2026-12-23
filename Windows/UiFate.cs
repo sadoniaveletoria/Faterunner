@@ -59,7 +59,7 @@ public static partial class Ui
     public static (string Text, Vector4 Color) PhaseLabel(RunPhase phase, bool running) => phase switch
     {
         RunPhase.ToZone => ("Heading to zone", Blue),
-        RunPhase.Choosing => ("Choosing a FATE", Warn),
+        RunPhase.Choosing => ("Choosing what's next", Warn),
         RunPhase.Travel => ("Travelling", Blue),
         RunPhase.StartNpc => ("Starting FATE", Warn),
         RunPhase.InFate => ("In a FATE", Good),
