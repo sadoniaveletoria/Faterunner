@@ -183,6 +183,7 @@ public sealed class Mover
     private Vector3 airPos = new(float.MaxValue);
     private DateTime airMovedAt = DateTime.MinValue, backOffUntil = DateTime.MinValue, trailAgainAt = DateTime.MinValue;
     private DateTime landingAt = DateTime.MinValue, stuckAt = DateTime.MinValue; // last tick spent landing; last time stuck
+    private DateTime wallLoggedAt = DateTime.MinValue;
     private Vector3 stuckPos;
     private int stuckTries; // times in a row around the same place
     private bool BackingOff => DateTime.UtcNow < backOffUntil;
@@ -252,7 +253,15 @@ public sealed class Mover
         if (Vector3.Distance(me.Position, leader) < Trail.Gap * 2.5f) return true;
         if (trail.Join(me.Position, leader) is not { } route) return false;
         if (route.Count == 0) return true;
-        if (WallBetween(me.Position, route[0])) return false; // vnavmesh finds the way round to them
+        if (WallBetween(me.Position, route[0])) // vnavmesh finds the way round to them
+        {
+            if (DateTime.UtcNow - wallLoggedAt > TimeSpan.FromSeconds(5))
+            {
+                wallLoggedAt = DateTime.UtcNow;
+                Plugin.Log.Debug($"Wall between {me.Position:0} and the leader's trail at {route[0]:0} — going round");
+            }
+            return false;
+        }
         Reset();
         nav.PrepareMove();
         nav.MoveAlong(route, true);

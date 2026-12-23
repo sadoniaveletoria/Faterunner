@@ -201,7 +201,9 @@ public sealed unsafe partial class FateEngine
             if (!nav.IsBusy && off > 10f) followTo = lead.Position;
         }
         if (off > (Flat(me.Position, lead.Position) > 80f ? 40f : 25f) || still && off > 4f) followTo = lead.Position;
-        if (Flat(me.Position, followTo) > (lead.SettingOff && Mover.Airborne ? 20f : 35f) || still && !lead.Mounted) mover.Step(followTo, 12f);
+        // In the air, height counts too: they may be right above, up a cliff their trail can't be joined through.
+        var toGo = lead.SettingOff && Mover.Airborne ? Vector3.Distance(me.Position, followTo) - 20f : Flat(me.Position, followTo) - 35f;
+        if (toGo > 0 || still && !lead.Mounted) mover.Step(followTo, 12f);
         var away = Vector3.Distance(me.Position, lead.Position);
         Status = lead.Object == null && away < 40f ? $"Next to where {lead.Name} should be, but can't see them — different instance?"
                : away > 35f ? $"Catching up with {lead.Name} ({away:0}y): {mover.Status}"
