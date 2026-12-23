@@ -182,6 +182,9 @@ public sealed class Mover
     // Stuck in the air: following a route without getting anywhere.
     private Vector3 airPos = new(float.MaxValue);
     private DateTime airMovedAt = DateTime.MinValue, backOffUntil = DateTime.MinValue, trailAgainAt = DateTime.MinValue;
+    private DateTime landingAt = DateTime.MinValue, stuckAt = DateTime.MinValue; // last tick spent landing; last time stuck
+    private Vector3 stuckPos;
+    private int stuckTries; // times in a row around the same place
     private bool BackingOff => DateTime.UtcNow < backOffUntil;
 
     /// <summary>
@@ -193,7 +196,9 @@ public sealed class Mover
         SwapRoute();
         if (Plugin.ObjectTable.LocalPlayer is not { } me) return;
         var now = DateTime.UtcNow;
-        if (!Airborne || !nav.IsMoving || BackingOff || !CanActNow() || Vector3.Distance(me.Position, airPos) > 2f)
+        // Landing has its own way of giving up on a spot, which starting over here would undo.
+        var landing = now - landingAt < TimeSpan.FromSeconds(1);
+        if (!Airborne || !nav.IsMoving || BackingOff || landing || !CanActNow() || Vector3.Distance(me.Position, airPos) > 2f)
         {
             airPos = me.Position;
             airMovedAt = now;
@@ -203,12 +208,16 @@ public sealed class Mover
         var ahead = nav.Waypoints is { Count: > 0 } w ? w[0] - me.Position : Vector3.Zero;
         ahead.Y = 0;
         var back = ahead.Length() > 0.5f ? Vector3.Normalize(ahead) * -8f : Vector3.Zero;
-        Plugin.Log.Debug($"Stuck in the air at {me.Position:0}{(onTrail ? " on the leader's trail" : "")} — backing off");
+        // Stuck around here again: higher each time, to get over what a new route keeps running into.
+        stuckTries = now - stuckAt < TimeSpan.FromSeconds(30) && Vector3.Distance(me.Position, stuckPos) < 40f ? Math.Min(stuckTries + 1, 4) : 1;
+        stuckAt = now;
+        stuckPos = me.Position;
+        Plugin.Log.Debug($"Stuck in the air at {me.Position:0}{(onTrail ? " on the leader's trail" : "")} — backing off ({stuckTries})");
         if (onTrail) trailAgainAt = now.AddSeconds(10);
         Reset(); // forgets the destination, so the next step works out a new route
         nav.PrepareMove();
-        nav.MoveAlong(new List<Vector3> { me.Position + back + new Vector3(0, 8, 0) }, true);
-        backOffUntil = now.AddSeconds(1.5);
+        nav.MoveAlong(new List<Vector3> { me.Position + back + new Vector3(0, 8 * stuckTries, 0) }, true);
+        backOffUntil = now.AddSeconds(1 + 0.5 * stuckTries);
         airMovedAt = now;
     }
 
@@ -319,6 +328,7 @@ public sealed class Mover
     {
         nextRoute = null; // landing has its own routes
         var now = DateTime.UtcNow;
+        landingAt = now;
         if (landStart == DateTime.MinValue) { landStart = now; landAttempt = 0; landStepAt = lowSince = DateTime.MinValue; leavingSpot = false; }
 
         var under = nav.GroundPoint(pos.X, pos.Z, pos.Y);
