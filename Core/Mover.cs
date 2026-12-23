@@ -27,6 +27,7 @@ public sealed class Mover
     // Landing: when it started, the spot being flown down to, which spot (0 = at the destination), and timers.
     private DateTime landStart = DateTime.MinValue, landStepAt = DateTime.MinValue, lowSince = DateTime.MinValue;
     private int landAttempt;
+    private bool leavingSpot; // on the way from ground that couldn't be landed on to the next spot
     private uint lastTerritory;
     private DateTime territoryChangedAt = DateTime.MinValue;
 
@@ -45,6 +46,7 @@ public sealed class Mover
         mountTryStart = DateTime.MinValue;
         landStart = landStepAt = lowSince = DateTime.MinValue;
         landAttempt = 0;
+        leavingSpot = false;
     }
 
     public void Stop() { nav.Stop(); Reset(); }
@@ -91,7 +93,7 @@ public sealed class Mover
             Land(me.Position, dest, range);
             return false;
         }
-        if (!Airborne) { landStart = landStepAt = lowSince = DateTime.MinValue; landAttempt = 0; }
+        if (!Airborne) { landStart = landStepAt = lowSince = DateTime.MinValue; landAttempt = 0; leavingSpot = false; }
 
         // Arrived.
         if (dist <= range || nearTarget || noProgress)
@@ -127,7 +129,8 @@ public sealed class Mover
         }
         if (Mounted) mountTryStart = DateTime.MinValue;
 
-        // Take off where flying is unlocked.
+        // Take off where flying is unlocked. The tries are per take-off: one that worked, or a new mount, starts over.
+        if (Airborne || !Mounted) takeoffTries = 0;
         var fly = cfg.Fly && Mounted && CanFlyHere();
         if (fly && !Airborne && dist > 40f && takeoffTries < 4)
         {
@@ -163,12 +166,17 @@ public sealed class Mover
     private void Land(Vector3 pos, Vector3 dest, float range)
     {
         var now = DateTime.UtcNow;
-        if (landStart == DateTime.MinValue) { landStart = now; landAttempt = 0; landStepAt = lowSince = DateTime.MinValue; }
+        if (landStart == DateTime.MinValue) { landStart = now; landAttempt = 0; landStepAt = lowSince = DateTime.MinValue; leavingSpot = false; }
 
         var under = nav.GroundPoint(pos.X, pos.Z, pos.Y);
         var height = under is { } g ? pos.Y - g.Y : 99f;
 
-        if (height < 4.5f)
+        var ended = landStepAt != DateTime.MinValue && !nav.IsBusy && now - landStepAt > TimeSpan.FromSeconds(1.5);
+        var tooLong = landStepAt != DateTime.MinValue && now - landStepAt > TimeSpan.FromSeconds(10);
+        // Leaving a bad spot starts out just as low (against a cliff, say): let that route run before trying to land again.
+        if (ended || tooLong) leavingSpot = false;
+
+        if (height < 4.5f && !leavingSpot)
         {
             // Low enough: dismount lands and gets off.
             if (nav.IsBusy) nav.Stop();
@@ -176,14 +184,12 @@ public sealed class Mover
             GeneralAction(23, 1.5);
             Status = "Landing";
             // Still in the air a while later: this ground can't be landed on (water, a roof, a slope) — try another.
-            if (now - lowSince > TimeSpan.FromSeconds(4)) { lowSince = DateTime.MinValue; FlyDownTo(pos, dest, range); }
+            if (now - lowSince > TimeSpan.FromSeconds(4)) { lowSince = DateTime.MinValue; leavingSpot = true; FlyDownTo(pos, dest, range); }
             return;
         }
         lowSince = DateTime.MinValue;
 
         // High up: fly down to a landing spot; pick the next spot when the route ended high or took too long.
-        var ended = landStepAt != DateTime.MinValue && !nav.IsBusy && now - landStepAt > TimeSpan.FromSeconds(1.5);
-        var tooLong = landStepAt != DateTime.MinValue && now - landStepAt > TimeSpan.FromSeconds(10);
         if (landStepAt == DateTime.MinValue || ended || tooLong)
         {
             if (nav.IsBusy) nav.Stop();

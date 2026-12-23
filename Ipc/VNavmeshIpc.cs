@@ -61,11 +61,12 @@ public sealed class VNavmeshIpc : IpcBase
 
     /// <summary>
     /// Stops moving AND throws away any route still being worked out — otherwise a pathfind that finishes after the
-    /// stop starts walking you there anyway.
+    /// stop starts walking you there anyway. Cancelling makes vnavmesh reload the zone's mesh (a second or more without
+    /// any routes), so it's only done when there is one to throw away.
     /// </summary>
     public void Stop()
     {
-        Safe(() => cancelPathfinds.InvokeAction(), "PathfindCancelAll");
+        if (IsPathfinding) Safe(() => cancelPathfinds.InvokeAction(), "PathfindCancelAll");
         Safe(() => stop.InvokeAction(), "Stop");
     }
 

@@ -11,12 +11,14 @@ namespace FateRunner.Core;
 
 /// <summary>
 /// Hunting the Knowledge Crystal's enemies between FATEs: fight one that's in sight, else fly round the places they're
-/// usually found. A FATE worth doing always comes first.
+/// usually found. A FATE worth doing comes first, except before an enemy that's already close by.
 /// </summary>
 public sealed unsafe partial class FateEngine
 {
     /// <summary>Close enough to a spot that enemies there would be loaded.</summary>
     private const float SpotSeen = 45f;
+    /// <summary>A wanted enemy this close is slain before going to a FATE.</summary>
+    private const float CloseBy = 60f;
     private readonly HashSet<Vector3> huntSeen = new();              // spots looked at on this round
     private readonly Dictionary<ulong, DateTime> huntSkip = new();   // enemies we couldn't kill, for a while
     private readonly Dictionary<uint, int> huntRounds = new();       // per enemy: full rounds without finding it
@@ -40,10 +42,16 @@ public sealed unsafe partial class FateEngine
     /// <summary>This zone still needs FATEs (always, except in a relic zone that's only missing enemies).</summary>
     private bool WantsFates => Goal != RunGoal.Relic || Relic.InZone(RelicStep, TargetZone) is not { } p || p.Have < p.Need;
 
-    /// <summary>Starts hunting if there's something to hunt here.</summary>
-    private bool TryHunt()
+    private IBattleNpc? NearestWanted(IBattleChara me, List<CrystalEnemy> wanted, float within = float.MaxValue)
+        => wanted.Count == 0 ? null
+         : Plugin.ObjectTable.OfType<IBattleNpc>().Where(o => Huntable(o, wanted) && Vector3.Distance(o.Position, me.Position) <= within)
+                 .OrderBy(o => Vector3.Distance(o.Position, me.Position)).FirstOrDefault();
+
+    /// <summary>Starts hunting if there's something to hunt here, or only if it's <paramref name="closeBy"/>.</summary>
+    private bool TryHunt(IBattleChara me, bool closeBy = false)
     {
-        if (HuntList().Count == 0) return false;
+        var wanted = HuntList();
+        if (wanted.Count == 0 || closeBy && NearestWanted(me, wanted, CloseBy) == null) return false;
         Current = null;
         currentId = 0;
         huntMob = 0;
@@ -76,7 +84,8 @@ public sealed unsafe partial class FateEngine
         {
             huntMob = 0;
             if (inCombat && !Mover.Airborne && FightAttackers(me)) return;
-            if (!inCombat && WantsFates && now >= huntFateCheck)
+            mob = NearestWanted(me, wanted, CloseBy);
+            if (mob == null && !inCombat && WantsFates && now >= huntFateCheck)
             {
                 huntFateCheck = now.AddSeconds(2);
                 if (Candidates(me).Count > 0)
@@ -87,8 +96,7 @@ public sealed unsafe partial class FateEngine
                     return;
                 }
             }
-            mob = Plugin.ObjectTable.OfType<IBattleNpc>().Where(o => Huntable(o, wanted))
-                        .OrderBy(o => Vector3.Distance(o.Position, me.Position)).FirstOrDefault();
+            mob ??= NearestWanted(me, wanted);
             if (mob != null)
             {
                 huntMob = mob.GameObjectId;

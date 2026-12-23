@@ -475,10 +475,11 @@ public sealed unsafe partial class FateEngine : IDisposable
         if ((uint)Plugin.ClientState.TerritoryType != TargetZone || !UsableZones().Contains(TargetZone)) { Enter(RunPhase.ToZone, "Back to a FATE zone"); return; }
         if (Plugin.Condition[ConditionFlag.InCombat] && FightAttackers(me)) return;
         StopFighting();
+        if (TryHunt(me, closeBy: true)) return; // one of the crystal's enemies is right here
         var pick = WantsFates ? Candidates(me).FirstOrDefault() : null;
         if (pick == null)
         {
-            if (TryHunt()) return;
+            if (TryHunt(me)) return;
             if (emptySince == DateTime.MinValue) emptySince = DateTime.UtcNow;
             var waited = DateTime.UtcNow - emptySince;
             Status = $"No FATEs to do in {FateZones.Name(TargetZone)} — waiting ({(int)waited.TotalSeconds}s)";

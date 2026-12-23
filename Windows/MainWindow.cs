@@ -451,7 +451,7 @@ public sealed class MainWindow : Window
         Ui.BeginPanel();
         Ui.CardTitle("Knowledge Crystal progress");
         var changed = Flag("Hunt its enemies between FATEs", c.HuntCrystalEnemies, v => c.HuntCrystalEnemies = v,
-                           "Flies round the places they're usually found and slays one of each. FATEs come first.");
+                           "Flies round the places they're usually found and slays one of each. FATEs come first, unless an enemy it needs is already close by.");
         ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + Ui.AvailX());
         ImGui.TextColored(Ui.Muted, "This fills in when you open the crystal and click through its three Field Operations lists. " +
                                     "After that, gold FATEs and slain enemies are counted as you go.");
