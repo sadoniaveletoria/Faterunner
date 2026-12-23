@@ -66,8 +66,9 @@ public sealed class MainWindow : Window
         // ---- Tabs ----
         var overview = e.Running || Plugin.ObjectTable.LocalPlayer != null ? e.Overview() : new List<FateEngine.FateRow>();
         var leveling = c.Goal == RunGoal.Leveling;
-        var zoneCount = leveling ? FateZones.ForLevel(Game.JobLevel).Count
-                      : (e.Running ? e.AutoZones : c.AutoPickGemZones) ? FateZones.ForGemstones(Game.JobLevel).Count : c.Zones.Count;
+        var zoneCount = leveling ? e.LevelZones().Count
+                      : c.Goal == RunGoal.Relic ? e.Relic.ZonesLeft(c.RelicStep, Game.JobLevel).Count
+                      : (e.Running ? e.AutoZones : c.AutoPickGemZones) ? e.AutoGemZones(e.Running && e.Requester != null).Count : c.Zones.Count;
         Ui.TabStrip("##tabs", new[]
         {
             ("FATEs here", overview.Count(r => !r.Skipped).ToString()),
@@ -107,6 +108,12 @@ public sealed class MainWindow : Window
             var from = e.Running ? e.LevelAtStart : lv;
             var frac = target <= from ? (lv >= target ? 1f : 0f) : Ui.Clamp01((lv - from) / (float)(target - from));
             Ui.ProgressRing(frac, radius, $"Lv{lv}", $"to Lv{target}", 0, new Vector4(0.26f, 0.76f, 0.35f, 1f), Ui.Good);
+        }
+        else if (goal == RunGoal.Relic)
+        {
+            var step = e.Running ? e.RelicStep : c.RelicStep;
+            var (have, need) = e.Relic.Total(step);
+            Ui.ProgressRing(have / (float)Math.Max(1, need), radius, $"{have:N0}", $"of {need:N0}");
         }
         else
         {
@@ -187,8 +194,8 @@ public sealed class MainWindow : Window
 
     // ---------------- Start / mode / target ----------------
 
-    private static readonly RunGoal[] Modes = { RunGoal.Gemstones, RunGoal.Endless, RunGoal.Leveling };
-    private static readonly string[] ModeNames = { "Gem goal", "Endless", "Leveling" };
+    private static readonly RunGoal[] Modes = { RunGoal.Gemstones, RunGoal.Endless, RunGoal.Leveling, RunGoal.Relic };
+    private static readonly string[] ModeNames = { "Gem goal", "Endless", "Leveling", "Relic" };
 
     private bool DrawControls(Configuration c, FateEngine e)
     {
@@ -234,10 +241,12 @@ public sealed class MainWindow : Window
             ImGui.SetNextItemWidth(100);
             if (ImGui.InputInt("##lvtarget", ref t, 1, 5)) { c.LevelTarget = Math.Clamp(t, 2, 100); changed = true; }
         }
+        else if (c.Goal == RunGoal.Relic)
+            changed |= DrawRelic(c, e);
         else
             ImGui.TextColored(Ui.Muted, "Runs until you press Stop.");
 
-        if (c.Goal != RunGoal.Leveling)
+        if (c.Goal is RunGoal.Gemstones or RunGoal.Endless)
         {
             var label = $"Stop before cap ({Game.GemstoneCap - c.CapMargin:N0})";
             var w = ImGui.GetTextLineHeight() * 1.9f + 8 + ImGui.CalcTextSize(label).X;
@@ -249,6 +258,48 @@ public sealed class MainWindow : Window
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("FATE rewards past the 1,500 cap are lost — it stops so you can spend them.");
         }
         ImGui.Dummy(new Vector2(0, 2));
+        return changed;
+    }
+
+    private static readonly RelicStep[] RelicSteps = { RelicStep.FinalPhantasm, RelicStep.Demiatma, RelicStep.CrystalPaste };
+
+    /// <summary>Relic mode: which step, and what it needs.</summary>
+    private static bool DrawRelic(Configuration c, FateEngine e)
+    {
+        var changed = false;
+        var i = Math.Max(0, Array.IndexOf(RelicSteps, c.RelicStep));
+        if (e.Running) ImGui.BeginDisabled();
+        if (Ui.Segmented("##relicstep", RelicSteps.Select(Relic.StepName).ToArray(), ref i, ImGui.GetContentRegionAvail().X, ImGui.GetFrameHeight() + 4))
+        { c.RelicStep = RelicSteps[i]; changed = true; }
+        if (e.Running) ImGui.EndDisabled();
+
+        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X);
+        switch (c.RelicStep)
+        {
+            case RelicStep.FinalPhantasm:
+                ImGui.TextColored(Ui.Muted, $"{Relic.GoldPerZone} FATEs at the highest rating in each Dawntrail zone. Open your Knowledge Crystal and look at each zone's field operations " +
+                                            "to load your progress; gold ratings are added from then on. The crystal's enemies and duties are yours to do.");
+                if (Plugin.ObjectTable.LocalPlayer != null)
+                {
+                    if (!Relic.QuestAccepted) ImGui.TextColored(Ui.Warn, "You don't have the quest \"Final Phantasm\" right now.");
+                    else if (!Relic.OnQuestJob) ImGui.TextColored(Ui.Warn, $"Switch to {Relic.JobName(Relic.QuestJob)}: only the job you accepted the quest with makes progress.");
+                }
+                if (!e.Relic.RatingsWork) ImGui.TextColored(Ui.Bad, "FATE ratings can't be read (see /xllog), so gold FATEs won't be counted for you.");
+                break;
+            case RelicStep.Demiatma:
+                ImGui.TextColored(Ui.Muted, $"{Relic.DemiatmaPerZone} demiatma from each Dawntrail zone. They're random drops, so this can take a lot of FATEs.");
+                break;
+            default:
+                ImGui.TextColored(Ui.Muted, "Crystal Paste from FATEs in any ticked Dawntrail zone. Lower the target by what you've already handed in.");
+                break;
+        }
+        ImGui.PopTextWrapPos();
+        if (c.RelicStep == RelicStep.CrystalPaste)
+        {
+            var t = c.CrystalPasteTarget;
+            ImGui.SetNextItemWidth(110);
+            if (ImGui.InputInt("held, then stop##paste", ref t, 50, 100)) { c.CrystalPasteTarget = Math.Clamp(t, 1, 9999); changed = true; }
+        }
         return changed;
     }
 
@@ -281,8 +332,9 @@ public sealed class MainWindow : Window
         var level = Game.JobLevel;
         var here = (uint)Plugin.ClientState.TerritoryType;
         var leveling = c.Goal == RunGoal.Leveling;
+        var relic = c.Goal == RunGoal.Relic;
         ImGui.Dummy(new Vector2(0, 2));
-        if (!leveling)
+        if (!leveling && !relic)
         {
             var ap = c.AutoPickGemZones;
             if (Ui.Toggle("Pick gemstone zones for me", ref ap,
@@ -291,28 +343,32 @@ public sealed class MainWindow : Window
             { c.AutoPickGemZones = ap; changed = true; }
         }
         // While a run is going, show the zones it's really using (a CraftBuddy run always picks its own).
-        var autoGems = !leveling && (e.Running ? e.AutoZones : c.AutoPickGemZones);
-        var auto = leveling || autoGems; // tiles show FateRunner's picks, read-only
-        var picks = leveling ? FateZones.ForLevel(level) : autoGems ? FateZones.ForGemstones(level) : new List<uint>();
+        var autoGems = !leveling && !relic && (e.Running ? e.AutoZones : c.AutoPickGemZones);
+        var auto = leveling || autoGems; // tiles show FateRunner's picks
+        var requested = e.Running && e.Requester != null; // another plugin's run always picks its own zones
+        var picks = leveling ? e.LevelZones() : autoGems ? e.AutoGemZones(requested) : new List<uint>();
         ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X);
         if (leveling)
             ImGui.TextColored(Ui.Muted, picks.Count > 0
-                ? $"Leveling at Lv{level}: {FateZones.Name(picks[0])} first" + (picks.Count > 1 ? $", then {string.Join(", ", picks.Skip(1).Take(3).Select(FateZones.Name))}" : "") + ". It moves up as you level."
-                : $"No attuned zone with FATEs for Lv{level}. Attune to that zone's aetheryte first.");
+                ? $"Leveling at Lv{level}: {FateZones.Name(picks[0])} first" + (picks.Count > 1 ? $", then {string.Join(", ", picks.Skip(1).Take(3).Select(FateZones.Name))}" : "") + ". It moves up as you level. Click a zone to leave it out."
+                : $"No zone to use for Lv{level}. Attune to that zone's aetheryte, or click a turned-off zone to use it again.");
+        else if (relic)
+            ImGui.TextColored(Ui.Muted, "Click zones to use or leave out. It does each ticked zone until that zone has what the step needs.");
         else if (autoGems)
             ImGui.TextColored(Ui.Muted, picks.Count > 0
-                ? $"Lv{level}: farms {picks.Count} zone{(picks.Count == 1 ? "" : "s")}, {FateZones.Name(picks[0])} first."
+                ? $"Lv{level}: farms {picks.Count} zone{(picks.Count == 1 ? "" : "s")}, {FateZones.Name(picks[0])} first." + (requested ? "" : " Click a zone to leave it out.")
                 : level < 70 ? $"Your job is Lv{level} — gemstone FATEs start at Lv70 (Shadowbringers)."
-                             : "No gemstone zone attuned yet — attune to an aetheryte in a Shadowbringers, Endwalker or Dawntrail zone.");
+                             : "No gemstone zone to use — attune to an aetheryte in a Shadowbringers, Endwalker or Dawntrail zone, or click a turned-off one.");
         else
             ImGui.TextColored(Ui.Muted, "Click zones to farm. Only Shadowbringers onward pays Bicolor Gemstones.");
         ImGui.PopTextWrapPos();
 
         var avail = ImGui.GetContentRegionAvail().X;
         var tileW = (avail - 8) / 2f;
+        var chosen = relic ? c.RelicZones : c.Zones;
         foreach (var expansion in FateZones.Expansions)
         {
-            var zones = FateZones.Zones.Where(z => z.Expansion == expansion && (leveling || z.Gemstones)).ToArray();
+            var zones = FateZones.Zones.Where(z => z.Expansion == expansion && (relic ? Relic.Zones.Contains(z.Territory) : leveling || z.Gemstones)).ToArray();
             if (zones.Length == 0) continue;
             if (leveling && !zones.Any(z => z.MinLevel <= level + 10 && z.MaxLevel >= level - 12)) continue;
 
@@ -320,15 +376,15 @@ public sealed class MainWindow : Window
             var rowStart = ImGui.GetCursorPosX();
             Ui.ExpansionHeader(expansion, leveling
                 ? $"Lv{zones.Min(z => z.MinLevel)}–{zones.Max(z => z.MaxLevel)}"
-                : $"{zones.Count(z => auto ? picks.Contains(z.Territory) : c.Zones.Contains(z.Territory))} / {zones.Length}");
+                : $"{zones.Count(z => auto ? picks.Contains(z.Territory) : chosen.Contains(z.Territory))} / {zones.Length}");
             if (!auto)
             {
                 var bw = Ui.MiniButtonWidth("All") + Ui.MiniButtonWidth("None") + 5;
                 ImGui.SameLine();
                 ImGui.SetCursorPosX(Math.Max(ImGui.GetCursorPosX(), rowStart + avail - bw));
-                if (Ui.MiniButton($"All##{expansion}")) { foreach (var z in zones) c.Zones.Add(z.Territory); changed = true; }
+                if (Ui.MiniButton($"All##{expansion}")) { foreach (var z in zones) chosen.Add(z.Territory); changed = true; }
                 ImGui.SameLine(0, 5);
-                if (Ui.MiniButton($"None##{expansion}")) { foreach (var z in zones) c.Zones.Remove(z.Territory); changed = true; }
+                if (Ui.MiniButton($"None##{expansion}")) { foreach (var z in zones) chosen.Remove(z.Territory); changed = true; }
             }
             ImGui.Dummy(new Vector2(0, 1));
 
@@ -339,18 +395,20 @@ public sealed class MainWindow : Window
                 if (i % 2 == 1) ImGui.SameLine(0, 8);
                 var attuned = FateZones.Attuned(z.Territory);
                 var tooLow = level < z.MinLevel;
-                var note = !attuned ? "not attuned" : tooLow ? $"needs Lv{z.MinLevel}" : null;
-                var selected = auto ? picks.Contains(z.Territory) : c.Zones.Contains(z.Territory);
+                var off = auto && !requested && c.AutoZonesOff.Contains(z.Territory);
+                var need = relic ? e.Relic.InZone(c.RelicStep, z.Territory) : null;
+                var note = !attuned ? "not attuned" : tooLow ? $"needs Lv{z.MinLevel}" : off ? "turned off"
+                         : need is { } n ? (n.Have >= n.Need ? $"done ({n.Have}/{n.Need})" : $"{n.Have}/{n.Need}") : null;
+                var selected = auto ? picks.Contains(z.Territory) : chosen.Contains(z.Territory);
                 var active = e.Running && e.TargetZone == z.Territory;
                 if (Ui.ZoneTile($"##zone{z.Territory}", FateZones.Name(z.Territory), $"Lv{z.MinLevel}–{z.MaxLevel}", note, color,
-                                selected, attuned && !tooLow, here == z.Territory, active, tileW) && !auto)
-                {
-                    if (!c.Zones.Remove(z.Territory)) c.Zones.Add(z.Territory);
-                    changed = true;
-                }
+                                selected, attuned && !tooLow, here == z.Territory, active, tileW))
+                    changed |= ToggleZone(c, z.Territory, auto, autoGems && requested, selected, chosen);
                 if (i % 2 == 1 || i == zones.Length - 1) ImGui.Dummy(new Vector2(0, 0));
             }
         }
+
+        if (relic && c.RelicStep == RelicStep.FinalPhantasm) DrawGoldCounts(e);
 
         ImGui.Dummy(new Vector2(0, 6));
         Ui.BeginPanel();
@@ -363,6 +421,41 @@ public sealed class MainWindow : Window
         if (ImGui.InputInt("s##wait", ref wait, 15, 60)) { c.EmptyZoneWaitSeconds = Math.Clamp(wait, 5, 900); changed = true; }
         Ui.EndPanel();
         return changed;
+    }
+
+    /// <summary>A zone tile was clicked: use the zone, or leave it out.</summary>
+    private static bool ToggleZone(Configuration c, uint zone, bool auto, bool locked, bool selected, HashSet<uint> chosen)
+    {
+        if (locked) return false; // another plugin's run always uses every zone
+        if (auto)
+        {
+            if (c.AutoZonesOff.Remove(zone)) return true;
+            return selected && c.AutoZonesOff.Add(zone); // a zone it wouldn't use at your level has nothing to turn off
+        }
+        if (!chosen.Remove(zone)) chosen.Add(zone);
+        return true;
+    }
+
+    /// <summary>Final Phantasm: the gold FATEs counted per zone, editable to match the Knowledge Crystal.</summary>
+    private static void DrawGoldCounts(FateEngine e)
+    {
+        ImGui.Dummy(new Vector2(0, 6));
+        Ui.BeginPanel();
+        Ui.CardTitle("Highest-rating FATEs done");
+        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + Ui.AvailX());
+        ImGui.TextColored(e.Relic.CrystalReadAt == null ? Ui.Muted : Ui.Good, e.Relic.CrystalReadAt is { } at
+            ? $"Read from your Knowledge Crystal at {at.ToLocalTime():t}."
+            : "Open the crystal and click through its three Field Operations lists: these fill in by themselves. Or set them by hand.");
+        ImGui.PopTextWrapPos();
+        if (Ui.MiniButton("Open Knowledge Crystal") && !Relic.OpenCrystal())
+            Plugin.Chat.PrintError("[FateRunner] Can't use the Knowledge Crystal right now — open it from your key items.");
+        foreach (var z in Relic.Zones)
+        {
+            var have = e.Relic.InZone(RelicStep.FinalPhantasm, z)?.Have ?? 0;
+            ImGui.SetNextItemWidth(110);
+            if (ImGui.InputInt($"of {Relic.GoldPerZone}  {FateZones.Name(z)}##gold{z}", ref have, 1, 1)) e.Relic.SetGold(z, have);
+        }
+        Ui.EndPanel();
     }
 
     // ---------------- Tab: Which FATEs ----------------

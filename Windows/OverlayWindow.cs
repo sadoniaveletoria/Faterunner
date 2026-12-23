@@ -95,6 +95,12 @@ public sealed class OverlayWindow : Window
             left = $"Lv{lv} → {e.Target}";
             frac = e.Target <= e.LevelAtStart ? 1f : Ui.Clamp01((lv - e.LevelAtStart) / (float)(e.Target - e.LevelAtStart));
         }
+        else if (e.Goal == RunGoal.Relic)
+        {
+            var (have, need) = e.Relic.Total(e.RelicStep);
+            left = $"{have:N0} / {need:N0} {Relic.Unit(e.RelicStep)}";
+            frac = Ui.Clamp01(have / (float)Math.Max(1, need));
+        }
         else
         {
             var gems = Game.Gemstones;

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Dalamud.Configuration;
+using Newtonsoft.Json;
 
 namespace FateRunner;
 
@@ -12,6 +13,8 @@ public enum RunGoal
     Gemstones = 1,
     /// <summary>Level your job: zones that fit your level, moving up as you level, until the target level.</summary>
     Leveling = 2,
+    /// <summary>Relic weapon: the FATEs one step of it needs, zone by zone.</summary>
+    Relic = 3,
 }
 
 [Serializable]
@@ -51,11 +54,26 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>FATEs you marked "too big — never again" (by name), skipped like the built-in world bosses.</summary>
     public HashSet<string> GroupBosses { get; set; } = new();
 
+    // ---- Relic ----
+    public Core.RelicStep RelicStep { get; set; } = Core.RelicStep.FinalPhantasm;
+    /// <summary>Dawntrail zones a relic run may use.</summary>
+    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
+    public HashSet<uint> RelicZones { get; set; } = new(Core.Relic.Zones);
+    /// <summary>Crystal Paste: stop when holding this many.</summary>
+    public int CrystalPasteTarget { get; set; } = 1200;
+    /// <summary>Final Phantasm: highest-rating FATEs done, per character (content id) and zone.</summary>
+    public Dictionary<ulong, Dictionary<uint, int>> RelicGold { get; set; } = new();
+
     // ---- Zones ----
+    // Sets that start filled need Replace: by default loading adds the saved zones to the full set, which re-ticks
+    // every zone you unticked.
     /// <summary>Territory ids FateRunner may farm (and hop between).</summary>
+    [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
     public HashSet<uint> Zones { get; set; } = new(Data.FateZones.All);
     /// <summary>Gemstone runs: pick the zones automatically (every gemstone zone your level and aetherytes allow).</summary>
     public bool AutoPickGemZones { get; set; } = true;
+    /// <summary>When FateRunner picks the zones (leveling, or gemstones with "pick for me"): ones you turned off.</summary>
+    public HashSet<uint> AutoZonesOff { get; set; } = new();
     public bool HopZones { get; set; } = true;
     /// <summary>Seconds to wait in a zone with no FATEs before hopping to the next one.</summary>
     public int EmptyZoneWaitSeconds { get; set; } = 45;

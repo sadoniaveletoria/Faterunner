@@ -53,6 +53,20 @@ back.
   (read from the game's own FATE list; any expansion, only zones you've attuned to), and moves up as you level, until
   the level you set. The zone tiles show which zones it will use.
 
+- **Relic: one step's FATEs** — pick the Phantom weapon step and press Start. It works through the ticked Dawntrail
+  zones, leaves each one when it has what the step needs, and isn't stopped by the gemstone cap.
+  - **Final Phantasm:** 5 FATEs at the highest rating in each zone. Needs the quest, on the job you accepted it with.
+    FateRunner counts gold ratings from the game's reward message, also for FATEs you do yourself. To load
+    what you did before, open the Knowledge Crystal and click through its three Field Operations lists: FateRunner reads
+    the counts from that window (or set them by hand under Zones). It doesn't do the crystal's enemies
+    or duties, and it doesn't start FATEs already more than half done (too late for a gold rating).
+  - **Demiatma:** 3 of each zone's demiatma, counted from your bags.
+  - **Crystal Paste:** until you hold the number you set.
+
+**Choosing zones:** click zone tiles under Zones to use them or leave them out, in every mode. Where FateRunner
+picks the zones (leveling, "Pick gemstone zones for me"), the ones you turn off are left out of its picks; runs another
+plugin starts still use them all.
+
 **Group bosses** (Which FATEs → Group bosses, on by default): each expansion's world bosses (Odin, Behemoth,
 Formidable, Chi…) and other known big ones are skipped by name without flying there. Any other boss with far more HP
 than you (40× your synced HP) is left as soon as it appears and remembered. Press **Too big — never again** on the
@@ -93,6 +107,8 @@ CraftBuddy uses `StartForGemstones` when a Make needs more Bicolor Gemstones tha
 | `Core/Fates.cs` | FATE kinds come from the FATE's event item (hand-in), then its map icon (boss 60722/3, escort 60725/6, defend 60727/8, collect 60729/30), then `Rule` (4 boss, 5 defend, 6 escort). Log `Rule`/icons for FATEs that get the wrong kind. |
 | `Core/FateEngine.cs` (hand-in) | Item goes in with `AgentInventoryContext.OpenForItemSlot(KeyItems, slot, 0, Request.Id)`, then `Request` callback 0 = Hand Over. |
 | `Core/Game.cs` | `Talk` is advanced with `ReceiveEvent(MouseClick)`. `SelectYesno`/`SelectString` with callback 0. |
+| `Core/Relic.cs` | `/xllog` shows a `FATE … reward` line whose rating matches the medal on screen (Gold is value 0, so a misread would count every FATE); the quest and its job are recognised; the counts match the Knowledge Crystal. |
+| `Core/CrystalReader.cs` | With the crystal's lists open, `/xllog` shows `Knowledge Crystal: <zone> <count>…`. If it says "no FATE counts found", that line lists what the window holds. |
 | `Data/FateZones.cs` | Territory ids per expansion; aetheryte = lowest-id aetheryte crystal in the zone. |
 
 ## Releasing a new version

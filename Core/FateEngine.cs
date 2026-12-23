@@ -31,6 +31,7 @@ public sealed unsafe class FateEngine : IDisposable
     private readonly Mover mover;
     private readonly BossModAi bossMod = new();
     private readonly Chocobo chocobo;
+    public Relic Relic { get; }
     private DateTime syncStartedAt = DateTime.MinValue;
     private bool syncWarned;
 
@@ -51,7 +52,7 @@ public sealed unsafe class FateEngine : IDisposable
     /// <summary>Why the last Start was refused ("" when it started).</summary>
     public string LastStartError { get; private set; } = "";
     /// <summary>This run picks its own gemstone zones (always for other plugins; otherwise the "pick for me" setting).</summary>
-    public bool AutoZones { get; private set; }
+    public bool AutoZones => Goal is RunGoal.Gemstones or RunGoal.Endless && (Requester != null || cfg.AutoPickGemZones);
 
     private DateTime phaseSince, nextTick, emptySince = DateTime.MinValue, lastSync, lastInteract, diedAt;
     private readonly Dictionary<ushort, DateTime> blacklist = new();      // FATEs to leave alone for a while
@@ -66,6 +67,7 @@ public sealed unsafe class FateEngine : IDisposable
         this.cfg = cfg; this.nav = nav; this.wrath = wrath; this.lifestream = lifestream;
         mover = new Mover(cfg, nav);
         chocobo = new Chocobo(cfg);
+        Relic = new Relic(cfg);
         Plugin.Framework.Update += OnUpdate;
     }
 
@@ -74,6 +76,7 @@ public sealed unsafe class FateEngine : IDisposable
         Plugin.Framework.Update -= OnUpdate;
         if (Running) Stop("Unloaded");
         else if (nav.IsBusy) nav.Stop(); // a route from the run that just ended
+        Relic.Dispose();
     }
 
     // ---------------- Start / stop ----------------
@@ -88,18 +91,20 @@ public sealed unsafe class FateEngine : IDisposable
 
     private string? TryStart(RunGoal goal, int target, string? requester)
     {
-        if (!Running) AutoZones = goal != RunGoal.Leveling && (requester != null || cfg.AutoPickGemZones);
         if (Running) return "already running.";
         if (Plugin.ObjectTable.LocalPlayer == null) return "not logged in.";
         if (!nav.IsAvailable) return "vnavmesh isn't loaded — it's needed to move around.";
         if (cfg.UseWrath && !wrath.IsAvailable) return "Wrath Combo isn't loaded — it does the fighting (or untick \"Use Wrath Combo\").";
-        if (goal == RunGoal.Leveling ? FateZones.ForLevel(Game.JobLevel).Count == 0 : false)
-            return $"no zone with FATEs for Lv{Game.JobLevel} that you've attuned to an aetheryte in.";
-        if (goal != RunGoal.Leveling && AutoZones && GemZones().Count == 0)
+        var forGems = goal is RunGoal.Gemstones or RunGoal.Endless;
+        var auto = requester != null || cfg.AutoPickGemZones;
+        if (goal == RunGoal.Leveling && LevelZones().Count == 0)
+            return $"no zone with FATEs for Lv{Game.JobLevel} that you've attuned to an aetheryte in (and haven't turned off under Zones).";
+        if (goal == RunGoal.Relic && Relic.CantStart(cfg.RelicStep, Game.JobLevel) is { } relicWhy) return relicWhy;
+        if (forGems && auto && GemZones(auto, requester != null).Count == 0)
             return Game.JobLevel < 70
                 ? $"your job is Lv{Game.JobLevel} — gemstone FATEs start at Lv70 (Shadowbringers). Switch to a Lv70+ combat job."
-                : "you haven't attuned to an aetheryte in any Shadowbringers, Endwalker or Dawntrail zone your level allows.";
-        if (goal != RunGoal.Leveling && GemZones().Count == 0)
+                : "you haven't attuned to an aetheryte in any Shadowbringers, Endwalker or Dawntrail zone your level allows (or you turned them all off under Zones).";
+        if (forGems && GemZones(auto, requester != null).Count == 0)
         {
             var level = Game.JobLevel;
             var ticked = FateZones.All.Where(z => cfg.Zones.Contains(z)).ToList();
@@ -111,9 +116,10 @@ public sealed unsafe class FateEngine : IDisposable
         var gems = Game.Gemstones;
         if (goal == RunGoal.Gemstones && gems >= target) return $"you already have {gems:N0} Bicolor Gemstones (goal {target:N0}).";
         if (goal == RunGoal.Leveling && Game.JobLevel >= target) return $"your job is already Lv{Game.JobLevel} (target Lv{target}).";
-        if (goal != RunGoal.Leveling && cfg.StopNearCap && gems >= Game.GemstoneCap - cfg.CapMargin) return $"you're at {gems:N0}/1,500 Bicolor Gemstones — spend some first.";
+        if (forGems && cfg.StopNearCap && gems >= Game.GemstoneCap - cfg.CapMargin) return $"you're at {gems:N0}/1,500 Bicolor Gemstones — spend some first.";
 
         Goal = goal;
+        RelicStep = cfg.RelicStep;
         Target = goal == RunGoal.Leveling ? Math.Clamp(target, 1, 100) : Math.Clamp(target, 1, Game.GemstoneCap);
         LevelAtStart = Game.JobLevel;
         Requester = requester;
@@ -125,6 +131,8 @@ public sealed unsafe class FateEngine : IDisposable
         chocobo.Reset();
         Current = null;
         currentId = 0;
+        wrathTries = 0;
+        nextWrathTry = DateTime.MinValue;
         if (cfg.UseWrath)
         {
             if (!wrath.Acquire(true)) return "Wrath Combo refused control (check /xllog; reloading Wrath usually fixes it).";
@@ -135,6 +143,7 @@ public sealed unsafe class FateEngine : IDisposable
         {
             RunGoal.Gemstones => $"farming FATEs until {Target:N0} Bicolor Gemstones (have {gems:N0}).",
             RunGoal.Leveling => $"leveling with FATEs from Lv{Game.JobLevel} to Lv{Target}.",
+            RunGoal.Relic => $"relic FATEs for {Relic.StepName(RelicStep)} ({RelicProgress}).",
             _ => "farming FATEs until stopped.",
         });
         Enter(RunPhase.ToZone, "Heading to a FATE zone");
@@ -152,7 +161,8 @@ public sealed unsafe class FateEngine : IDisposable
         cleanupUntil = DateTime.UtcNow.AddSeconds(4);
         handInMob = handInItem = 0;
         handInStage = 0;
-        if (cfg.UseWrath) { wrath.SetAutoRotation(false); wrath.Release(); }
+        // Whatever the setting says now: if we hold Wrath, give it back.
+        ReleaseWrath();
         bossMod.Off();
         fighting = false;
         Phase = end;
@@ -169,6 +179,37 @@ public sealed unsafe class FateEngine : IDisposable
         Status = text;
         phaseSince = DateTime.UtcNow;
         mover.Reset();
+    }
+
+    /// <summary>The relic step this run is doing (fixed at Start).</summary>
+    public RelicStep RelicStep { get; private set; }
+
+    private string RelicProgress => Relic.Total(RelicStep) is var (have, need) ? $"{have:N0}/{need:N0} {Relic.Unit(RelicStep)}" : "";
+
+    private void ReleaseWrath()
+    {
+        if (!wrath.HasLease) return;
+        wrath.SetAutoRotation(false);
+        wrath.Release();
+    }
+
+    private DateTime nextWrathTry = DateTime.MinValue;
+    private int wrathTries;
+
+    /// <summary>
+    /// Keeps Wrath matching the "Use Wrath Combo" setting during a run: gives it back when that's turned off, and takes
+    /// it again when it's turned on or when Wrath cancelled our control (its settings were changed, or it reloaded).
+    /// </summary>
+    private void KeepWrath(IBattleChara me)
+    {
+        if (!cfg.UseWrath) { ReleaseWrath(); return; }
+        if (wrath.HasLease && !wrath.LeaseLost) return;
+        if (DateTime.UtcNow < nextWrathTry) return;
+        nextWrathTry = DateTime.UtcNow.AddSeconds(10);
+        if (wrath.Reacquire(true, me.ClassJob.RowId) && !wrath.LeaseLost) { wrathTries = 0; return; }
+        // Cancelling our control by hand in Wrath makes it refuse us for 2 minutes (its Leasing.cs), so try for longer.
+        if (++wrathTries == 1) Plugin.Chat.PrintError("[FateRunner] Wrath Combo took its control back — trying to get it again for up to 2½ minutes.");
+        if (wrathTries > 15) Finish(RunPhase.Failed, "Lost control of Wrath Combo and couldn't get it back");
     }
 
     private TimeSpan InPhase => DateTime.UtcNow - phaseSince;
@@ -211,6 +252,14 @@ public sealed unsafe class FateEngine : IDisposable
         }
         if (Phase == RunPhase.Dead) { Enter(RunPhase.ToZone, "Back on your feet"); return; }
 
+        KeepWrath(me);
+        if (!Running) return;
+        if (Goal == RunGoal.Relic && RelicStep == RelicStep.FinalPhantasm && !Relic.OnQuestJob)
+        {
+            Finish(RunPhase.Failed, $"Final Phantasm only progresses on {Relic.JobName(Relic.QuestJob)}");
+            return;
+        }
+
         // Goal / cap: checked between FATEs (rewards land when a FATE ends).
         if (Phase is RunPhase.Choosing or RunPhase.AfterFate or RunPhase.ToZone && GoalReached() is { } done)
         {
@@ -231,7 +280,7 @@ public sealed unsafe class FateEngine : IDisposable
                 Status = "FATE done — collecting the reward";
                 if (InPhase < TimeSpan.FromSeconds(4)) break;
                 // Leveling: levelled into a better zone? Move up.
-                if (Goal == RunGoal.Leveling && FateZones.ForLevel(Game.JobLevel) is { Count: > 0 } best &&
+                if (Goal == RunGoal.Leveling && LevelZones() is { Count: > 0 } best &&
                     best[0] != TargetZone && FateZones.MinLevel(best[0]) > FateZones.MinLevel(TargetZone))
                 {
                     TargetZone = best[0];
@@ -247,6 +296,8 @@ public sealed unsafe class FateEngine : IDisposable
     private string? GoalReached()
     {
         if (Goal == RunGoal.Leveling) return Game.JobLevel >= Target ? $"Reached Lv{Game.JobLevel}" : null;
+        // The gemstone cap doesn't stop a relic run: its progress still counts when the gemstones don't.
+        if (Goal == RunGoal.Relic) return Relic.Done(RelicStep) ? $"{Relic.StepName(RelicStep)}: FATEs done ({RelicProgress})" : null;
         var gems = Game.Gemstones;
         if (Goal == RunGoal.Gemstones && gems >= Target) return $"Reached {gems:N0} Bicolor Gemstones";
         if (cfg.StopNearCap && gems >= Game.GemstoneCap - cfg.CapMargin) return $"Bicolor Gemstones at {gems:N0}/1,500 — stopping before the cap";
@@ -255,14 +306,27 @@ public sealed unsafe class FateEngine : IDisposable
 
     // ---------------- Zones ----------------
 
-    /// <summary>Where to farm: leveling picks zones by your level; the gemstone goals use the zones you ticked.</summary>
+    /// <summary>Where to farm: leveling picks zones by your level, a relic step by what it still needs, and the
+    /// gemstone goals use the zones you ticked (or all of them).</summary>
     private List<uint> UsableZones()
-        => (Goal == RunGoal.Leveling ? FateZones.ForLevel(Game.JobLevel) : GemZones()).Where(z => !badZones.Contains(z)).ToList();
+        => (Goal switch
+        {
+            RunGoal.Leveling => LevelZones(),
+            RunGoal.Relic => Relic.ZonesLeft(RelicStep, Game.JobLevel),
+            _ => GemZones(AutoZones, Requester != null),
+        }).Where(z => !badZones.Contains(z)).ToList();
 
-    private List<uint> GemZones()
+    /// <summary>The zones leveling picks for your level, minus the ones you turned off.</summary>
+    public List<uint> LevelZones() => FateZones.ForLevel(Game.JobLevel).Where(z => !cfg.AutoZonesOff.Contains(z)).ToList();
+
+    /// <summary>The gemstone zones picked for you, minus the ones you turned off (other plugins' runs use them all).</summary>
+    public List<uint> AutoGemZones(bool requested)
+        => FateZones.ForGemstones(Game.JobLevel).Where(z => requested || !cfg.AutoZonesOff.Contains(z)).ToList();
+
+    private List<uint> GemZones(bool auto, bool requested)
     {
         var level = Game.JobLevel;
-        if (AutoZones) return FateZones.ForGemstones(level);
+        if (auto) return AutoGemZones(requested);
         return FateZones.All.Where(z => cfg.Zones.Contains(z) && FateZones.Attuned(z) && level >= FateZones.MinLevel(z)).ToList();
     }
 
@@ -321,9 +385,7 @@ public sealed unsafe class FateEngine : IDisposable
     {
         foreach (var k in blacklist.Where(b => b.Value < DateTime.UtcNow).Select(b => b.Key).ToList()) blacklist.Remove(k);
         var level = Game.JobLevel;
-        var all = Fates.All().Where(f => (f.Running || (f.NeedsNpcStart && cfg.StartNpcFates)) && KindAllowed(f.Kind) &&
-                                         !blacklist.ContainsKey(f.Id) && !KnownGroupBoss(f) && f.Level <= level + 3 &&
-                                         (f.Preparing || f.SecondsLeft >= cfg.MinSecondsLeft)).ToList();
+        var all = Fates.All().Where(f => Eligible(f, level)).ToList();
         var fresh = all.Where(f => f.Progress < cfg.SkipAboveProgress).ToList();
         if (fresh.Count > 0) all = fresh;
         var inRing = Fates.CurrentId;
@@ -378,7 +440,14 @@ public sealed unsafe class FateEngine : IDisposable
 
     private bool Eligible(FateInfo f, int level) =>
         (f.Running || (f.NeedsNpcStart && cfg.StartNpcFates)) && KindAllowed(f.Kind) && !blacklist.ContainsKey(f.Id) &&
-        !KnownGroupBoss(f) && f.Level <= level + 3 && (f.Preparing || f.SecondsLeft >= cfg.MinSecondsLeft);
+        !KnownGroupBoss(f) && f.Level <= level + 3 && (f.Preparing || f.SecondsLeft >= cfg.MinSecondsLeft) && !TooLateForGold(f);
+
+    /// <summary>Final Phantasm only counts the highest rating, which takes doing enough of the FATE yourself.</summary>
+    private const int GoldMaxProgress = 50;
+
+    private bool TooLateForGold(FateInfo f)
+        => Running && Goal == RunGoal.Relic && RelicStep == RelicStep.FinalPhantasm && f.Progress > GoldMaxProgress &&
+           f.Id != currentId; // one we already worked on (knocked out and raised) is still worth finishing
 
     private string SkipReason(FateInfo f, int level)
     {
@@ -389,7 +458,7 @@ public sealed unsafe class FateEngine : IDisposable
         if (f.Preparing && !f.NeedsNpcStart) return "not started yet";
         if (f.Preparing && !cfg.StartNpcFates) return "needs an NPC to start";
         if (f.SecondsLeft < cfg.MinSecondsLeft) return "almost over";
-        if (f.Progress >= cfg.SkipAboveProgress) return $"{f.Progress}% done";
+        if (f.Progress >= cfg.SkipAboveProgress || TooLateForGold(f)) return $"{f.Progress}% done";
         return "not worth it";
     }
 
@@ -765,7 +834,8 @@ public sealed unsafe class FateEngine : IDisposable
         if (Plugin.Targets.Target?.GameObjectId != mob.GameObjectId) Plugin.Targets.Target = mob;
         if (dist > range)
         {
-            if (cfg.UseWrath && Plugin.Condition[ConditionFlag.InCombat]) wrath.SetAutoRotation(true);
+            // fighting = true so StopFighting turns it off again even if the enemy dies before we reach it.
+            if (cfg.UseWrath && Plugin.Condition[ConditionFlag.InCombat]) { wrath.SetAutoRotation(true); fighting = true; }
             mover.Step(mob.Position, Math.Max(1f, range - 1f), true, 999f);
             return;
         }
@@ -780,7 +850,7 @@ public sealed unsafe class FateEngine : IDisposable
     {
         if (!fighting) return;
         fighting = false;
-        if (cfg.UseWrath) wrath.SetAutoRotation(false);
+        wrath.SetAutoRotation(false); // does nothing if we don't hold Wrath
     }
 
     /// <summary>Something's hitting you outside a FATE (on the way): deal with it. True while fighting.</summary>
