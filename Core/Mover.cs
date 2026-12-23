@@ -66,6 +66,7 @@ public sealed class Mover
     {
         TrackTerritory();
         onTrail = false;
+        if (BackingOff) { Status = "Backing off from a wall"; return false; }
         var me = Plugin.ObjectTable.LocalPlayer;
         if (me == null || !CanActNow()) return false;
         if (!nav.IsReady) { Status = $"Waiting for vnavmesh ({nav.BuildProgress:P0})"; return false; }
@@ -178,6 +179,51 @@ public sealed class Mover
         return false;
     }
 
+    // Stuck in the air: following a route without getting anywhere.
+    private Vector3 airPos = new(float.MaxValue);
+    private DateTime airMovedAt = DateTime.MinValue, backOffUntil = DateTime.MinValue, trailAgainAt = DateTime.MinValue;
+    private bool BackingOff => DateTime.UtcNow < backOffUntil;
+
+    /// <summary>
+    /// Every tick: takes over new routes, and when a route in the air gets nowhere for 2 seconds (pushing against a wall)
+    /// backs off and up, after which a fresh route is worked out from there.
+    /// </summary>
+    public void Update()
+    {
+        SwapRoute();
+        if (Plugin.ObjectTable.LocalPlayer is not { } me) return;
+        var now = DateTime.UtcNow;
+        if (!Airborne || !nav.IsMoving || BackingOff || !CanActNow() || Vector3.Distance(me.Position, airPos) > 2f)
+        {
+            airPos = me.Position;
+            airMovedAt = now;
+            return;
+        }
+        if (now - airMovedAt < TimeSpan.FromSeconds(2)) return;
+        var ahead = nav.Waypoints is { Count: > 0 } w ? w[0] - me.Position : Vector3.Zero;
+        ahead.Y = 0;
+        var back = ahead.Length() > 0.5f ? Vector3.Normalize(ahead) * -8f : Vector3.Zero;
+        Plugin.Log.Debug($"Stuck in the air at {me.Position:0}{(onTrail ? " on the leader's trail" : "")} — backing off");
+        if (onTrail) trailAgainAt = now.AddSeconds(10);
+        Reset(); // forgets the destination, so the next step works out a new route
+        nav.PrepareMove();
+        nav.MoveAlong(new List<Vector3> { me.Position + back + new Vector3(0, 8, 0) }, true);
+        backOffUntil = now.AddSeconds(1.5);
+        airMovedAt = now;
+    }
+
+    /// <summary>Something solid on the straight line between two points in the air.</summary>
+    private static bool WallBetween(Vector3 from, Vector3 to)
+    {
+        var way = to - from;
+        var far = way.Length();
+        if (far < 1f) return false;
+        foreach (var up in new[] { 0.5f, 2.5f })
+            if (FFXIVClientStructs.FFXIV.Common.Component.BGCollision.BGCollisionModule.RaycastMaterialFilter(
+                    from + new Vector3(0, up, 0), way / far, out _, far)) return true;
+        return false;
+    }
+
     private bool onTrail; // the route being flown is the leader's trail
 
     /// <summary>
@@ -186,6 +232,8 @@ public sealed class Mover
     public bool FlyTrail(Trail trail, Vector3 leader)
     {
         if (!Airborne || !CanActNow() || !nav.IsReady || Plugin.ObjectTable.LocalPlayer is not { } me) return false;
+        if (BackingOff) return true;
+        if (DateTime.UtcNow < trailAgainAt) return false; // it got us stuck: use worked-out routes for a while
         if (onTrail && nav.IsMoving)
         {
             if (trail.Extend(nav.Waypoints, leader) is { } longer) nav.MoveAlong(longer, true);
@@ -195,6 +243,7 @@ public sealed class Mover
         if (Vector3.Distance(me.Position, leader) < Trail.Gap * 2.5f) return true;
         if (trail.Join(me.Position, leader) is not { } route) return false;
         if (route.Count == 0) return true;
+        if (WallBetween(me.Position, route[0])) return false; // vnavmesh finds the way round to them
         Reset();
         nav.PrepareMove();
         nav.MoveAlong(route, true);
@@ -234,7 +283,7 @@ public sealed class Mover
     /// Takes over a new route once it's worked out. vnavmesh's own way of doing this starts the route where you were when
     /// it was asked for; you've flown on since, so it turns you (and the camera) back to that point every time.
     /// </summary>
-    public void SwapRoute()
+    private void SwapRoute()
     {
         if (nextRoute is not { IsCompleted: true } done) return;
         nextRoute = null;

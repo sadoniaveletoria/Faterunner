@@ -11,10 +11,12 @@ namespace FateRunner.Core;
 /// </summary>
 public sealed class Trail
 {
-    private const float Spacing = 12f;
+    /// <summary>Small, so corners aren't cut into the wall the leader went round.</summary>
+    private const float Spacing = 5f;
     /// <summary>How far behind the leader to stay.</summary>
     public const float Gap = 12f;
-    private const int Longest = 100;
+    private const float Near = 8f;
+    private const int Longest = 240;
     private readonly List<Vector3> points = new();
     private int sent; // points already handed out
 
@@ -36,11 +38,11 @@ public sealed class Trail
     /// <summary>The trail from the point next to <paramref name="me"/> on (empty: nothing to fly yet), or null if we aren't near it.</summary>
     public List<Vector3>? Join(Vector3 me, Vector3 leader)
     {
-        var near = points.FindLastIndex(p => Vector3.Distance(p, me) <= Spacing);
+        var near = points.FindLastIndex(p => Vector3.Distance(p, me) <= Near);
         if (near < 0) near = points.Count == 0 ? -1 : Enumerable.Range(0, points.Count).MinBy(i => Vector3.Distance(points[i], me));
         if (near < 0 || Vector3.Distance(points[near], me) > 30f) return null;
         // Next to a point: on to the one after it. Otherwise get to it first.
-        sent = Vector3.Distance(points[near], me) <= Spacing ? near + 1 : near;
+        sent = Vector3.Distance(points[near], me) <= Near ? near + 1 : near;
         return Extend(new(), leader) ?? new();
     }
 
@@ -54,7 +56,7 @@ public sealed class Trail
         for (; sent < points.Count && Vector3.Distance(points[sent], leader) >= Gap; sent++)
         {
             var p = points[sent];
-            if (route.Count >= 2 && OffLine(route[^1], route[^2], p) < 1f) route[^1] = p; else route.Add(p);
+            if (route.Count >= 2 && OffLine(route[^1], route[^2], p) < 0.5f) route[^1] = p; else route.Add(p);
             any = true;
         }
         return any ? route : null;

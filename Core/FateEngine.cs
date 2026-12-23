@@ -276,7 +276,7 @@ public sealed unsafe partial class FateEngine : IDisposable
         }
 
         chocobo.Tick();
-        mover.SwapRoute();
+        mover.Update();
 
         switch (Phase)
         {
