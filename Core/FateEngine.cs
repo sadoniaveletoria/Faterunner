@@ -288,7 +288,7 @@ public sealed unsafe partial class FateEngine : IDisposable
             case RunPhase.Hunt: TickHunt(me); break;
             case RunPhase.AfterFate:
                 Status = "FATE done — collecting the reward";
-                if (InPhase < TimeSpan.FromSeconds(4)) break;
+                if (InPhase < TimeSpan.FromSeconds(Following ? 1 : 4)) break;
                 // Leveling: levelled into a better zone? Move up.
                 if (!Following && Goal == RunGoal.Leveling && LevelZones() is { Count: > 0 } best &&
                     best[0] != TargetZone && FateZones.MinLevel(best[0]) > FateZones.MinLevel(TargetZone))

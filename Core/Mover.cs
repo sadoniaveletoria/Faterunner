@@ -176,6 +176,33 @@ public sealed class Mover
         return false;
     }
 
+    /// <summary>Gets on the mount, however near the destination. True while that's still to happen.</summary>
+    public bool MountUp()
+    {
+        if (Mounted) { mountTryStart = DateTime.MinValue; return false; }
+        if (!cfg.UseMount || Plugin.Condition[ConditionFlag.InCombat] || DateTime.UtcNow < mountRetryAfter) return false;
+        if (mountTryStart == DateTime.MinValue) mountTryStart = DateTime.UtcNow;
+        if (DateTime.UtcNow - mountTryStart > TimeSpan.FromSeconds(8)) // can't mount here
+        {
+            mountTryStart = DateTime.MinValue;
+            mountRetryAfter = DateTime.UtcNow.AddSeconds(30);
+            return false;
+        }
+        if (nav.IsBusy) nav.Stop();
+        GeneralAction(9, 3.0); // Mount Roulette
+        return true;
+    }
+
+    /// <summary>Takes off, however near the destination. True while that's still to happen.</summary>
+    public bool TakeOff()
+    {
+        if (Airborne || !Mounted) { takeoffTries = 0; return false; }
+        if (!cfg.Fly || takeoffTries >= 4 || !CanFlyHere()) return false;
+        if (nav.IsBusy) nav.Stop();
+        if (GeneralAction(2, 1.5)) takeoffTries++;
+        return true;
+    }
+
     /// <summary>
     /// Takes over a new route once it's worked out. vnavmesh's own way of doing this starts the route where you were when
     /// it was asked for; you've flown on since, so it turns you (and the camera) back to that point every time.

@@ -24,6 +24,8 @@ public sealed unsafe partial class FateEngine
     {
         public bool InCombat => Object != null && Object.StatusFlags.HasFlag(StatusFlags.InCombat);
         public bool Mounted => Object != null && ((FFXIVClientStructs.FFXIV.Client.Game.Character.Character*)Object.Address)->IsMounted();
+        /// <summary>On a mount, or casting one: about to set off.</summary>
+        public bool SettingOff => Mounted || Object is { IsCasting: true } o && o.CastActionType == (byte)FFXIVClientStructs.FFXIV.Client.Game.ActionType.Mount;
     }
 
     private Member? leader;                     // who we're following, or null
@@ -174,8 +176,16 @@ public sealed unsafe partial class FateEngine
         var still = DateTime.UtcNow - leaderMovedAt > TimeSpan.FromSeconds(5);
         var off = Vector3.Distance(followTo, lead.Position);
         // Far behind, the exact spot matters less: fewer course changes.
+        if (lead.SettingOff)
+        {
+            // Get going when they do, rather than once they're far away.
+            if (mover.MountUp()) { Status = $"Mounting up with {lead.Name}"; return; }
+            var ahead = Vector3.Distance(me.Position, lead.Position);
+            if (ahead > 8f && mover.TakeOff()) { Status = $"Taking off after {lead.Name}"; return; }
+            if (!nav.IsBusy && off > 10f) followTo = lead.Position;
+        }
         if (off > (Flat(me.Position, lead.Position) > 80f ? 40f : 25f) || still && off > 4f) followTo = lead.Position;
-        if (Flat(me.Position, followTo) > 35f || still && !lead.Mounted) mover.Step(followTo, 12f);
+        if (Flat(me.Position, followTo) > (lead.SettingOff && Mover.Airborne ? 20f : 35f) || still && !lead.Mounted) mover.Step(followTo, 12f);
         var away = Vector3.Distance(me.Position, lead.Position);
         Status = lead.Object == null && away < 40f ? $"Next to where {lead.Name} should be, but can't see them — different instance?"
                : away > 35f ? $"Catching up with {lead.Name} ({away:0}y): {mover.Status}"
