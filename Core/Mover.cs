@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Threading.Tasks;
 using Dalamud.Game.ClientState.Conditions;
 using FateRunner.Ipc;
 using FFXIVClientStructs.FFXIV.Client.Game;
@@ -28,6 +29,10 @@ public sealed class Mover
     private DateTime landStart = DateTime.MinValue, landStepAt = DateTime.MinValue, lowSince = DateTime.MinValue;
     private int landAttempt;
     private bool leavingSpot; // on the way from ground that couldn't be landed on to the next spot
+    // A new route being worked out while the old one is still flown.
+    private Task<List<Vector3>>? nextRoute;
+    private Vector3 nextTarget;
+    private float nextRange;
     private uint lastTerritory;
     private DateTime territoryChangedAt = DateTime.MinValue;
 
@@ -47,6 +52,7 @@ public sealed class Mover
         landStart = landStepAt = lowSince = DateTime.MinValue;
         landAttempt = 0;
         leavingSpot = false;
+        nextRoute = null;
     }
 
     public void Stop() { nav.Stop(); Reset(); }
@@ -147,15 +153,58 @@ public sealed class Mover
         {
             lastDest = dest;
             lastIssue = DateTime.UtcNow;
-            nav.PrepareMove();
             var target = dest;
             // Flying in: aim for walkable ground just short of the spot so the landing is clean.
             if (Airborne && nav.GroundPoint(dest.X, dest.Z, dest.Y) is { } ground) target = ground;
             lastTarget = target;
-            nav.MoveCloseTo(target, Math.Max(1f, range - 0.5f), Airborne);
+            var stop = Math.Max(1f, range - 0.5f);
+            // Already flying somewhere: change course without turning back (see SwapRoute).
+            if (Airborne && nav.IsMoving && nav.Pathfind(me.Position, target, true) is { } route)
+            {
+                nextRoute = route;
+                nextTarget = target;
+                nextRange = stop;
+            }
+            else
+            {
+                nextRoute = null;
+                nav.PrepareMove();
+                nav.MoveCloseTo(target, stop, Airborne);
+            }
         }
         Status = nav.IsPathfinding ? "Finding a path" : $"{(Airborne ? "Flying" : Mounted ? "Riding" : "Running")} ({dist:0}y)";
         return false;
+    }
+
+    /// <summary>
+    /// Takes over a new route once it's worked out. vnavmesh's own way of doing this starts the route where you were when
+    /// it was asked for; you've flown on since, so it turns you (and the camera) back to that point every time.
+    /// </summary>
+    public void SwapRoute()
+    {
+        if (nextRoute is not { IsCompleted: true } done) return;
+        nextRoute = null;
+        if (!done.IsCompletedSuccessfully || !Airborne || !nav.IsReady || Plugin.ObjectTable.LocalPlayer is not { } me) return;
+        var route = Ahead(done.Result, me.Position, nextTarget, nextRange);
+        if (route.Count == 0) return;
+        nav.PrepareMove();
+        nav.MoveAlong(route, true);
+    }
+
+    /// <summary>The part of a route still ahead of <paramref name="me"/>, ending <paramref name="range"/> short of the target.</summary>
+    public static List<Vector3> Ahead(IReadOnlyList<Vector3> route, Vector3 me, Vector3 target, float range)
+    {
+        var r = new List<Vector3>(route);
+        if (r.Count > 1) r.RemoveAt(0); // where we were when it was asked for
+        while (r.Count > 1 && Vector3.Distance(r[0], me) is var d && (d < 6f || d < 15f && Vector3.Dot(r[0] - me, r[1] - me) < 0)) r.RemoveAt(0);
+        // End at the first point within range, or else partway along the last leg.
+        while (r.Count > 1 && Vector3.Distance(r[^2], target) <= range) r.RemoveAt(r.Count - 1);
+        if (r.Count == 0) return r;
+        var leg = r[^1] - (r.Count > 1 ? r[^2] : me);
+        if (Vector3.Distance(r[^1], target) > 1f) return r;
+        if (leg.Length() <= range) r.RemoveAt(r.Count - 1);
+        else r[^1] -= Vector3.Normalize(leg) * range;
+        return r;
     }
 
     /// <summary>
@@ -165,6 +214,7 @@ public sealed class Mover
     /// </summary>
     private void Land(Vector3 pos, Vector3 dest, float range)
     {
+        nextRoute = null; // landing has its own routes
         var now = DateTime.UtcNow;
         if (landStart == DateTime.MinValue) { landStart = now; landAttempt = 0; landStepAt = lowSince = DateTime.MinValue; leavingSpot = false; }
 

@@ -173,7 +173,8 @@ public sealed unsafe partial class FateEngine
         // Stay close, without a new route for every step they take, and without landing while they're still under way.
         var still = DateTime.UtcNow - leaderMovedAt > TimeSpan.FromSeconds(5);
         var off = Vector3.Distance(followTo, lead.Position);
-        if (off > 25f || still && off > 4f) followTo = lead.Position;
+        // Far behind, the exact spot matters less: fewer course changes.
+        if (off > (Flat(me.Position, lead.Position) > 80f ? 40f : 25f) || still && off > 4f) followTo = lead.Position;
         if (Flat(me.Position, followTo) > 35f || still && !lead.Mounted) mover.Step(followTo, 12f);
         var away = Vector3.Distance(me.Position, lead.Position);
         Status = lead.Object == null && away < 40f ? $"Next to where {lead.Name} should be, but can't see them — different instance?"
